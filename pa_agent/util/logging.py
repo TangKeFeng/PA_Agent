@@ -78,6 +78,7 @@ class DropRateLimitExhaustedFilter(logging.Filter):
 _SPARE_DIAGNOSTIC_LOGGERS = (
     "pa_agent.ai.lite_fallback",
     "pa_agent.ai.backup_channel",
+    "pa_agent.ai.builtin_pool",
     "pa_agent.ai.lite_contract",
     "pa_agent.orchestrator.free_chat",
 )
@@ -120,11 +121,8 @@ class ConsoleFormatter(MaskingFormatter):
         message = record.getMessage()
         is_backup = (
             record.name == "pa_agent.ai.spare_lane"
-            or "SenseNova free fallback" in message
             or "switching to fallback model=" in message
             or "provider fallback" in message
-            or "model=glm-4-flash " in message
-            or "model=glm-4-flash)" in message
         )
         # Rate-limit / quota messages must not reach the console: they are
         # noise for the end user and can expose account state (insufficient
