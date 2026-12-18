@@ -398,6 +398,11 @@ class MainWindow(QMainWindow):
         _binance_trade_action.triggered.connect(self._open_binance_trade_settings_dialog)
         menu_bar.addAction(_binance_trade_action)
 
+        # 3.55 环境切换与预检 — 模拟盘/实盘切换、归档旧状态、实盘预检
+        _binance_env_action = QAction("环境切换与预检", self)
+        _binance_env_action.triggered.connect(self._open_switch_env_dialog)
+        menu_bar.addAction(_binance_env_action)
+
         # 3.6 币安交易面板 — 账户/持仓/委托/手动下单/紧急平仓
         _binance_panel_action = QAction("币安交易面板", self)
         _binance_panel_action.triggered.connect(self._open_binance_trade_panel)
@@ -4501,6 +4506,21 @@ class MainWindow(QMainWindow):
             else:
                 env = "实盘"
             self._status_bar.showMessage(f"币安自动交易设置已保存（{state}，{env}）", 6000)
+
+    def _open_switch_env_dialog(self) -> None:
+        """打开环境切换与预检对话框."""
+        from pa_agent.gui.switch_env_dialog import SwitchEnvDialog
+
+        dlg = SwitchEnvDialog(parent=self)
+
+        def _apply_settings(fresh) -> None:
+            self._ctx.settings = fresh
+            self._status_bar.showMessage(
+                "交易环境已切换，请重启 PA Agent 与 Self-Evolving 使新配置完全生效", 8000
+            )
+
+        dlg.settings_reloaded.connect(_apply_settings)
+        dlg.exec()
 
     def _open_mobile_dashboard(self) -> None:
         """启动手机看盘 H5 服务并显示访问地址."""
