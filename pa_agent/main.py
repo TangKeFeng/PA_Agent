@@ -43,6 +43,23 @@ def main(argv: list[str] | None = None) -> int:
     window = MainWindow(ctx)
     window.show()
 
+    # 恢复未成交的币安自动交易挂单监控（成交后自动补挂止损/止盈）
+    try:
+        bt_cfg = getattr(getattr(ctx, "settings", None), "binance_trading", None)
+        if bt_cfg is not None and getattr(bt_cfg, "enabled", False):
+            import threading
+
+            from pa_agent.trading.auto_trade import resume_pending_trades
+
+            threading.Thread(
+                target=resume_pending_trades,
+                args=(bt_cfg.model_copy(deep=True),),
+                daemon=True,
+                name="binance-trade-resume",
+            ).start()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("resume pending auto trades failed: %s", exc)
+
     logger.info("Main window shown")
     code = app.exec()
 

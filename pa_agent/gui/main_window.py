@@ -13,6 +13,7 @@ from PyQt6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QFileDialog,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QMainWindow,
@@ -20,10 +21,12 @@ from PyQt6.QtWidgets import (
     QMenuBar,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QSpinBox,
     QSplitter,
     QStatusBar,
+    QStyle,
     QVBoxLayout,
     QWidget,
 )
@@ -254,6 +257,12 @@ class _AnalysisWorker(QThread):
 
 # ── MainWindow ────────────────────────────────────────────────────────────────
 
+class _TradeWorkerBridge(QObject):
+    """后台线程 → 主线程 的自动交易结果信号桥。"""
+
+    ready = pyqtSignal(object)
+
+
 class MainWindow(QMainWindow):
     """Top-level workbench: chart + AI sidebar (analysis / raw / decision)."""
 
@@ -382,6 +391,26 @@ class MainWindow(QMainWindow):
         _general_action.triggered.connect(self._open_general_settings_dialog)
         menu_bar.addAction(_general_action)
 
+        # 3.5 币安自动交易设置 — 点击直接弹对话框
+        _binance_trade_action = QAction("币安自动交易设置", self)
+        _binance_trade_action.triggered.connect(self._open_binance_trade_settings_dialog)
+        menu_bar.addAction(_binance_trade_action)
+
+        # 3.6 币安交易面板 — 账户/持仓/委托/手动下单/紧急平仓
+        _binance_panel_action = QAction("币安交易面板", self)
+        _binance_panel_action.triggered.connect(self._open_binance_trade_panel)
+        menu_bar.addAction(_binance_panel_action)
+
+        # 3.7 盈亏统计图表 — 各币种盈亏 / 资金曲线 / 每日盈亏 / 每笔事件
+        _pnl_stats_action = QAction("盈亏统计图表", self)
+        _pnl_stats_action.triggered.connect(self._open_binance_pnl_stats)
+        menu_bar.addAction(_pnl_stats_action)
+
+        # 3.8 手机看盘页面 — 本地 H5 持仓/挂单看板
+        _mobile_dash_action = QAction("手机看盘页面", self)
+        _mobile_dash_action.triggered.connect(self._open_mobile_dashboard)
+        menu_bar.addAction(_mobile_dash_action)
+
         # 4. 演示模式 — 保留下拉菜单
         demo_menu = menu_bar.addMenu("演示模式")
         self._demo_manual_action = QAction("手动选择记录…", self)
@@ -406,7 +435,10 @@ class MainWindow(QMainWindow):
         outer_layout.setSpacing(6)
 
         # ── Control bar ───────────────────────────────────────────────────────
-        ctrl_layout = QHBoxLayout()
+        # 单行控件总最小宽度超过常见屏幕宽度，放进横向滚动区，避免锁死主窗口最小宽度。
+        ctrl_bar = QWidget()
+        ctrl_layout = QHBoxLayout(ctrl_bar)
+        ctrl_layout.setContentsMargins(0, 0, 0, 0)
         ctrl_layout.setSpacing(8)
 
         _settings = getattr(self._ctx, "settings", None)
@@ -445,8 +477,10 @@ class MainWindow(QMainWindow):
         self._data_source_combo.setMinimumWidth(140)
         _ds_tip = (
             "K 线数据来源：\n"
-            "· MT5（默认，需终端登录）\n"
-            "· TradingView（tvDatafeed，A股/港股可走 SSE/SZSE）"
+            "· MT5（需终端登录）\n"
+            "· TradingView（tvDatafeed，A股/港股可走 SSE/SZSE）\n"
+            "· 币安合约（直连币安公共行情，USDT 永续，免 Key）\n"
+            "· 币安合约测试网（testnet.binancefuture.com 公共行情，配合测试网自动下单）"
         )
         if SHOW_ASHARE_DATA_SOURCE:
             _ds_tip += f"\n· {ASHARE_SOURCE_LABEL}（HTTP 直连，含腾讯/免费替补）"
@@ -477,6 +511,7 @@ class MainWindow(QMainWindow):
 
         # Display labels with category hints (crypto exchanges get no suffix)
         _EXCHANGE_LABELS: dict[str, str] = {
+            "BINANCE":   "BINANCE（币安）",
             "SSE":       "SSE（A股）",
             "SZSE":      "SZSE（A股）",
             "HKEX":      "HKEX（港股）",
@@ -657,7 +692,23 @@ class MainWindow(QMainWindow):
         self._ai_mode_label.setObjectName("mutedLabel")
         ctrl_layout.addWidget(self._ai_mode_label)
 
-        outer_layout.addLayout(ctrl_layout)
+        self._ctrl_scroll = QScrollArea()
+        self._ctrl_scroll.setWidgetResizable(True)
+        self._ctrl_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._ctrl_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self._ctrl_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._ctrl_scroll.setWidget(ctrl_bar)
+        # 无横向滚动条时不留滚动条高度的空白，出现滚动条后再补足高度。
+        _bar_h = ctrl_bar.sizeHint().height()
+        _extent = self._ctrl_scroll.style().pixelMetric(QStyle.PixelMetric.PM_ScrollBarExtent)
+        _sync_ctrl_h = lambda maximum=0: self._ctrl_scroll.setFixedHeight(
+            _bar_h + (_extent if maximum > 0 else 0)
+        )
+        self._ctrl_scroll.horizontalScrollBar().rangeChanged.connect(
+            lambda _minimum, maximum: _sync_ctrl_h(maximum)
+        )
+        _sync_ctrl_h(0)
+        outer_layout.addWidget(self._ctrl_scroll)
 
         self._api_key_alert_label = QLabel(
             "未配置 API Key：请点击左上角「AI 模型」按钮，在设置中填写 API Key 后才能进行 AI 分析。"
@@ -1149,6 +1200,8 @@ class MainWindow(QMainWindow):
             )
         elif kind == "eastmoney_futures":
             line.setPlaceholderText("选择左侧品种后在此选合约, 或直接输入如 AO2509")
+        elif kind in ("binance_futures", "binance_futures_testnet"):
+            line.setPlaceholderText("币安 USDT 永续，如 BTCUSDT / ETHUSDT（.P 后缀自动去掉）")
         elif kind in ("ashare", "akshare", "tushare"):
             line.setPlaceholderText("A股 6 位代码，如 600519；指数 000300 或 sh000300")
         else:
@@ -2002,6 +2055,19 @@ class MainWindow(QMainWindow):
             return  # Prevent re-entrant calls
         if getattr(self, "_demo_mode", False):
             return
+
+        kind_now = self._current_data_source_kind()
+        if kind_now in ("binance_futures", "binance_futures_testnet"):
+            from pa_agent.data.market_defaults import normalize_binance_futures_symbol
+
+            norm = normalize_binance_futures_symbol(new_symbol)
+            if norm and norm != new_symbol:
+                new_symbol = norm
+                combo = getattr(self, "_symbol_combo", None)
+                if combo is not None:
+                    combo.blockSignals(True)
+                    combo.setCurrentText(norm)
+                    combo.blockSignals(False)
 
         self._clear_pending_bar_close_wait()
 
@@ -2945,6 +3011,19 @@ class MainWindow(QMainWindow):
             if self._current_data_source_kind() == "eastmoney_futures":
                 from pa_agent.data.eastmoney_futures_source import normalize_futures_symbol
                 new_symbol = normalize_futures_symbol(new_symbol_raw)
+            elif self._current_data_source_kind() in (
+                "binance_futures",
+                "binance_futures_testnet",
+            ):
+                from pa_agent.data.market_defaults import normalize_binance_futures_symbol
+
+                new_symbol = normalize_binance_futures_symbol(new_symbol_raw)
+                if new_symbol and new_symbol != new_symbol_raw:
+                    combo = getattr(self, "_symbol_combo", None)
+                    if combo is not None:
+                        combo.blockSignals(True)
+                        combo.setCurrentText(new_symbol)
+                        combo.blockSignals(False)
             else:
                 new_symbol = new_symbol_raw
             cur_symbol = str(getattr(data_source, "_symbol", "") or "").strip()
@@ -3486,6 +3565,8 @@ class MainWindow(QMainWindow):
 
             elif getattr(self, "_demo_mode", False):
                 self._present_decision_flow_playback(force_play=True)
+
+            self._maybe_binance_auto_trade(inner)
 
             # ── FlowBar: mark Stage 2 done ────────────────────────────────────
             flow = getattr(self, "_flow_bar", None)
@@ -4396,6 +4477,247 @@ class MainWindow(QMainWindow):
             self._ctx.settings = settings
             self._ai_sidebar.bind_settings(settings)
             self._apply_chart_display_settings()
+
+    def _open_binance_trade_settings_dialog(self) -> None:
+        """打开币安自动交易设置对话框."""
+        from pa_agent.gui.binance_trade_settings_dialog import BinanceTradeSettingsDialog
+        from pa_agent.config.settings import Settings
+
+        settings: Settings = self._ctx.settings  # type: ignore[assignment]
+        if settings is None:
+            settings = Settings()
+
+        dlg = BinanceTradeSettingsDialog(settings, parent=self)
+        if dlg.exec():
+            self._ctx.settings = settings
+            bt = getattr(settings, "binance_trading", None)
+            state = "已启用" if getattr(bt, "enabled", False) else "未启用"
+            if getattr(bt, "paper_mode", False):
+                env = "模拟盘"
+            elif getattr(bt, "testnet", False):
+                env = "测试网"
+            else:
+                env = "实盘"
+            self._status_bar.showMessage(f"币安自动交易设置已保存（{state}，{env}）", 6000)
+
+    def _open_mobile_dashboard(self) -> None:
+        """启动手机看盘 H5 服务并显示访问地址."""
+        import socket
+
+        from pa_agent.util import mobile_dashboard
+
+        try:
+            port, token = mobile_dashboard.start()
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.warning(self, "手机看盘页面", f"启动失败：{exc}")
+            return
+        lan_ip = "127.0.0.1"
+        try:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            sock.settimeout(1.0)
+            sock.connect(("8.8.8.8", 80))
+            lan_ip = sock.getsockname()[0]
+            sock.close()
+        except Exception:  # noqa: BLE001
+            pass
+        QMessageBox.information(
+            self,
+            "手机看盘页面",
+            "看盘服务已启动（PA Agent 运行期间有效）\n\n"
+            f"本机访问：\nhttp://127.0.0.1:{port}/?token={token}\n\n"
+            f"手机同一 WiFi 访问：\nhttp://{lan_ip}:{port}/?token={token}\n\n"
+            f"访问口令：{token}\n"
+            f"（已保存在 records/auto_trade/.dash_token）\n\n"
+            f"如需外网访问：把 http://127.0.0.1:{port} 通过隧道/反向代理暴露即可。",
+        )
+
+    def _open_binance_pnl_stats(self) -> None:
+        """打开模拟盘盈亏统计图表窗口."""
+        from pa_agent.gui.binance_pnl_stats_dialog import BinancePnlStatsDialog
+        from pa_agent.config.settings import Settings
+
+        settings: Settings = self._ctx.settings  # type: ignore[assignment]
+        if settings is None:
+            settings = Settings()
+        dlg = BinancePnlStatsDialog(settings, parent=self)
+        dlg.exec()
+
+    def _open_binance_trade_panel(self) -> None:
+        """打开币安交易面板（持仓/委托/手动下单/紧急平仓）."""
+        from pa_agent.gui.binance_trade_panel_dialog import BinanceTradePanelDialog
+        from pa_agent.data.market_defaults import normalize_binance_futures_symbol
+        from pa_agent.config.settings import Settings
+
+        settings: Settings = self._ctx.settings  # type: ignore[assignment]
+        if settings is None:
+            settings = Settings()
+        combo = getattr(self, "_symbol_combo", None)
+        sym_raw = combo.currentText().strip() if combo is not None else ""
+        symbol = normalize_binance_futures_symbol(sym_raw) or "BTCUSDT"
+        force_testnet = self._current_data_source_kind() == "binance_futures_testnet"
+        dlg = BinanceTradePanelDialog(
+            settings,
+            parent=self,
+            force_testnet=force_testnet,
+            default_symbol=symbol,
+        )
+        dlg.exec()
+
+    def _maybe_binance_auto_trade(self, decision_inner: dict) -> None:
+        """决策给出可执行方案时，按设置准备并执行/确认币安实盘下单."""
+        try:
+            if getattr(self, "_demo_mode", False):
+                return
+            settings = getattr(self._ctx, "settings", None)
+            if settings is None:
+                return
+            bt = getattr(settings, "binance_trading", None)
+            if bt is None or not getattr(bt, "enabled", False):
+                return
+            from pa_agent.gui.order_opportunity import has_order_opportunity
+
+            if not has_order_opportunity(decision_inner):
+                return
+            symbol_raw = ""
+            combo = getattr(self, "_symbol_combo", None)
+            if combo is not None:
+                symbol_raw = combo.currentText().strip()
+            if not symbol_raw:
+                symbol_raw = str(getattr(settings.general, "last_symbol", "") or "")
+            tf_combo = getattr(self, "_tf_combo", None)
+            timeframe = tf_combo.currentText().strip() if tf_combo is not None else ""
+            if not timeframe:
+                timeframe = str(getattr(settings.general, "last_timeframe", "") or "")
+            from pa_agent.data.market_defaults import normalize_binance_futures_symbol
+
+            symbol = normalize_binance_futures_symbol(symbol_raw)
+            if not symbol:
+                return
+
+            import copy
+            import threading
+
+            decision_snapshot = copy.deepcopy(decision_inner)
+            bt_snapshot = bt.model_copy(deep=True)
+            if self._current_data_source_kind() == "binance_futures_testnet":
+                # 测试网行情驱动的决策只允许走测试网下单，避免误用真实资金
+                bt_snapshot.testnet = True
+            self._status_bar.showMessage(
+                f"币安自动交易：正在校验并计算 {symbol} 下单计划…"
+            )
+
+            bridge = _TradeWorkerBridge(self)
+            bridge.ready.connect(self._on_trade_plan_ready)
+            if not hasattr(self, "_trade_bridges"):
+                self._trade_bridges = []
+            self._trade_bridges.append(bridge)
+
+            def _worker() -> None:
+                try:
+                    from pa_agent.trading.auto_trade import TradeBlocked, prepare_trade_plan
+
+                    plan = prepare_trade_plan(
+                        decision_snapshot, symbol, timeframe, bt_snapshot
+                    )
+                    result: dict[str, Any] = {"ok": True, "plan": plan}
+                except TradeBlocked as exc:
+                    result = {"ok": False, "error": str(exc)}
+                except Exception as exc:  # noqa: BLE001
+                    logger.exception("prepare_trade_plan failed")
+                    result = {"ok": False, "error": f"计算下单计划异常：{exc}"}
+                bridge.ready.emit(result)
+
+            threading.Thread(
+                target=_worker, name="binance-trade-prepare", daemon=True
+            ).start()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("自动交易触发失败: %s", exc)
+
+    def _on_trade_plan_ready(self, result: dict) -> None:
+        """主线程回调：拿到下单计划后弹确认框或直接执行."""
+        if not isinstance(result, dict):
+            return
+        if not result.get("ok"):
+            err = str(result.get("error") or "未知原因")
+            self._status_bar.showMessage(f"币安自动交易未下单：{err}", 10000)
+            logger.info("Auto trade plan rejected: %s", err)
+            try:
+                from PyQt6.QtWidgets import QMessageBox
+
+                QMessageBox.warning(self, "币安自动交易未下单", err)
+            except Exception:  # noqa: BLE001
+                pass
+            return
+        plan = result.get("plan")
+        if plan is None:
+            return
+        settings = getattr(self._ctx, "settings", None)
+        bt = getattr(settings, "binance_trading", None) if settings is not None else None
+        if bt is None:
+            return
+        try:
+            bt_snapshot = bt.model_copy(deep=True)
+        except Exception:  # noqa: BLE001
+            bt_snapshot = bt
+        if getattr(bt, "confirm_mode", "confirm") == "auto":
+            self._execute_binance_trade_async(plan, bt_snapshot)
+            return
+        from pa_agent.gui.binance_trade_confirm_dialog import BinanceTradeConfirmDialog
+
+        dlg = BinanceTradeConfirmDialog(
+            plan,
+            testnet=bool(getattr(bt, "testnet", False)),
+            paper=bool(getattr(bt, "paper_mode", False)),
+            parent=self,
+        )
+        if dlg.exec():
+            self._execute_binance_trade_async(plan, bt_snapshot)
+        else:
+            self._status_bar.showMessage("已取消币安自动下单", 5000)
+
+    def _execute_binance_trade_async(self, plan: Any, bt_snapshot: Any) -> None:
+        """后台线程发送委托并下单，结果回主线程弹窗提示."""
+        import threading
+
+        self._status_bar.showMessage(
+            f"币安自动交易：正在发送 {plan.symbol} {plan.direction} {plan.quantity_str} 委托…"
+        )
+        bridge = _TradeWorkerBridge(self)
+        bridge.ready.connect(self._on_trade_exec_result)
+        if not hasattr(self, "_trade_bridges"):
+            self._trade_bridges = []
+        self._trade_bridges.append(bridge)
+
+        def _worker() -> None:
+            try:
+                from pa_agent.trading.auto_trade import execute_trade
+
+                res = execute_trade(plan, bt_snapshot)
+            except Exception as exc:  # noqa: BLE001
+                logger.exception("execute_trade failed")
+                res = {"ok": False, "message": f"执行异常：{exc}"}
+            bridge.ready.emit(res)
+
+        threading.Thread(
+            target=_worker, name="binance-trade-execute", daemon=True
+        ).start()
+
+    def _on_trade_exec_result(self, result: dict) -> None:
+        if not isinstance(result, dict):
+            return
+        ok = bool(result.get("ok"))
+        msg = str(result.get("message") or ("下单成功" if ok else "下单失败"))
+        self._status_bar.showMessage(f"币安自动交易：{msg}", 12000)
+        logger.info("Auto trade result: ok=%s msg=%s", ok, msg)
+        try:
+            from PyQt6.QtWidgets import QMessageBox
+
+            if ok:
+                QMessageBox.information(self, "币安自动交易成功", msg)
+            else:
+                QMessageBox.warning(self, "币安自动交易失败", msg)
+        except Exception:  # noqa: BLE001
+            pass
 
     def _apply_chart_display_settings(self) -> None:
         """Sync chart label font sizes and decision-flow zoom from persisted settings."""

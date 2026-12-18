@@ -13,6 +13,8 @@ from pa_agent.data.market_defaults import (
 DataSourceKind = Literal[
     "mt5",
     "tradingview",
+    "binance_futures",
+    "binance_futures_testnet",
     "ashare",
     "akshare",
     "eastmoney_futures",
@@ -36,6 +38,8 @@ ASHARE_SOURCE_LABEL = "A股（专属数据源）"
 _BASE_SOURCE_CHOICES: tuple[tuple[DataSourceKind, str], ...] = (
     ("mt5", "MT5"),
     ("tradingview", "TradingView"),
+    ("binance_futures", "币安合约（直连）"),
+    ("binance_futures_testnet", "币安合约测试网"),
 )
 
 
@@ -60,6 +64,8 @@ _HIDDEN_KINDS: frozenset[DataSourceKind] = frozenset(
 _DEFAULT_SYMBOLS: dict[DataSourceKind, str] = {
     "mt5": GOLD_MT5_SYMBOL,
     "tradingview": GOLD_TV_SYMBOL,
+    "binance_futures": "BTCUSDT",
+    "binance_futures_testnet": "BTCUSDT",
     "ashare": A_SHARE_DEFAULT_SYMBOL,
     "akshare": A_SHARE_DEFAULT_SYMBOL,
     "eastmoney_futures": "RB0 螺纹钢",
@@ -93,6 +99,10 @@ def data_source_label(kind: str | None) -> str:
         return "东方财富期货"
     if normalized == "tushare":
         return "Tushare(A股)"
+    if normalized == "binance_futures":
+        return "币安合约（直连）"
+    if normalized == "binance_futures_testnet":
+        return "币安合约测试网"
     if normalized == "akshare":
         return "AkShare"
     if normalized == "yfinance":
@@ -111,6 +121,17 @@ def create_data_source(kind: str | None) -> DataSource:
         from pa_agent.data.tradingview import TradingViewSource
 
         return TradingViewSource()
+    if normalized == "binance_futures":
+        from pa_agent.data.binance_futures_source import BinanceFuturesSource
+
+        return BinanceFuturesSource()
+    if normalized == "binance_futures_testnet":
+        from pa_agent.data.binance_futures_source import (
+            TESTNET_FAPI_BASE_URL,
+            BinanceFuturesSource,
+        )
+
+        return BinanceFuturesSource(base_url=TESTNET_FAPI_BASE_URL)
     if normalized == "ashare":
         from pa_agent.data.eastmoney_source import EastMoneySource
 

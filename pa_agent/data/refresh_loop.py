@@ -103,7 +103,7 @@ class RefreshLoop(QThread):
             # TradingView's WebSocket endpoint
             if self._consecutive_failures > 0:
                 backoff_s = min(
-                    self._BACKOFF_BASE_S * (2 ** (self._consecutive_failures - 1)),
+                    self._BACKOFF_BASE_S * (2 ** min(self._consecutive_failures - 1, 8)),
                     self._MAX_BACKOFF_S,
                 )
                 logger.debug(

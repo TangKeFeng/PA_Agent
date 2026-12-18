@@ -13,6 +13,9 @@ GOLD_MT5_SYMBOL = "XAUUSDm"
 GOLD_TV_SYMBOL = "XAUUSD"
 GOLD_TV_EXCHANGE = "OANDA"
 
+# Binance USDT-M perpetual futures default (BTCUSDT)
+BINANCE_FUTURES_DEFAULT_SYMBOL = "BTCUSDT"
+
 # AkShare A-share defaults (平安银行 / 日线与 1h 分析常用)
 A_SHARE_DEFAULT_SYMBOL = "000001"
 A_SHARE_DEFAULT_TIMEFRAME = "1h"
@@ -44,6 +47,7 @@ TV_CRYPTO_EXCHANGES: tuple[str, ...] = (
 # Common crypto pairs and their likely exchange on TradingView
 _CRYPTO_SYMBOL_EXCHANGE_HINTS: dict[str, str] = {
     "BTCUSDT": "BINANCE",
+    "BTCUSDT.P": "BINANCE",
     "ETHUSDT": "BINANCE",
     "BTCUSD": "BITSTAMP",
     "ETHUSD": "BITSTAMP",
@@ -96,11 +100,21 @@ def is_likely_crypto_symbol(symbol: str) -> bool:
     return any(h in s for h in _CRYPTO_HINTS)
 
 
+def normalize_binance_futures_symbol(symbol: str) -> str:
+    """Normalize input to a Binance futures symbol (strip .P/PERP, keep alnum)."""
+    s = (symbol or "").strip().upper()
+    s = s.replace("/", "").replace("-", "").replace("_", "")
+    s = re.sub(r"(\.P|\.PERP|PERP)$", "", s)
+    return re.sub(r"[^A-Z0-9]", "", s)
+
+
 def normalize_gold_symbol_for_kind(kind: str, symbol: str) -> str:
     """Map crypto / MT5-style names to gold defaults for *kind*."""
     from pa_agent.data.ashare_common import normalize_ashare_symbol
 
     sym = (symbol or "").strip()
+    if kind in ("binance_futures", "binance_futures_testnet"):
+        return normalize_binance_futures_symbol(sym) or BINANCE_FUTURES_DEFAULT_SYMBOL
     if kind in ("ashare", "akshare", "tushare"):
         code = normalize_ashare_symbol(sym)
         if not code or not _looks_like_ashare_code(code):
@@ -113,8 +127,10 @@ def normalize_gold_symbol_for_kind(kind: str, symbol: str) -> str:
         hk = normalize_hk_tv_code(sym)
         if _is_hk_tv_code(hk):
             return hk
-    if not sym or is_likely_crypto_symbol(sym):
+    if not sym:
         return GOLD_TV_SYMBOL if kind == "tradingview" else GOLD_MT5_SYMBOL
+    if is_likely_crypto_symbol(sym):
+        return sym.upper() if kind == "tradingview" else GOLD_MT5_SYMBOL
     if kind == "tradingview" and sym.lower().endswith("m") and len(sym) > 2:
         return GOLD_TV_SYMBOL
     return sym
@@ -124,8 +140,6 @@ def normalize_gold_tv_exchange(exchange: str) -> str:
     """Persisted TV exchange id; empty / AUTO = probe all presets in UI list."""
     ex = (exchange or "").strip().upper()
     if is_tv_exchange_auto(ex):
-        return ""
-    if ex in ("BINANCE", "COINBASE", "BITSTAMP", "BYBIT", "OKX", "KRAKEN"):
         return ""
     return ex
 

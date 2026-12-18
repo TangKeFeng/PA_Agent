@@ -57,6 +57,7 @@ _TF_MAP: dict[str, str] = {
 
 # Forex / spot gold and China A-share (tvDatafeed exchange ids)
 TV_EXCHANGE_PRESETS: tuple[str, ...] = (
+    "BINANCE",
     "OANDA",
     "PEPPERSTONE",
     "FOREXCOM",

@@ -13,7 +13,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 DecisionStance = Literal["conservative", "balanced", "aggressive", "extreme_aggressive"]
 DataSourceKind = Literal[
-    "mt5", "tradingview", "ashare", "akshare", "eastmoney_futures", "tushare"
+    "mt5", "tradingview", "binance_futures", "binance_futures_testnet",
+    "ashare", "akshare", "eastmoney_futures", "tushare",
 ]
 NormalizationMode = Literal["strict", "lenient"]
 
@@ -81,12 +82,12 @@ class GeneralSettings(BaseModel):
     analysis_bar_count: int = Field(default=100, ge=2, le=5000)
     refresh_interval_ms: int = 1000
     context_warning_threshold_pct: float = 99_999_999.0
-    last_data_source: DataSourceKind = "mt5"
+    last_data_source: DataSourceKind = "binance_futures"
     #: A-share K-line adjust for East Money / Baostock (qfq=前复权)
     kline_adjust: Literal["qfq", "hfq", "none"] = "qfq"
     #: TradingView 交易所；空字符串 =（自动）依次探测预设列表
-    last_tradingview_exchange: str = ""
-    last_symbol: str = "XAUUSDm"
+    last_tradingview_exchange: str = "BINANCE"
+    last_symbol: str = "BTCUSDT"
     last_timeframe: str = "15m"
     decision_flow_auto_play: bool = True
     decision_flow_play_seconds: int = 50
@@ -170,6 +171,36 @@ class PushPlusSettings(BaseModel):
     token: str = ""
 
 
+class BinanceTradingSettings(BaseModel):
+    """Binance USDⓈ-M futures real auto-trading settings (settings.json)."""
+    model_config = ConfigDict(extra="ignore")
+
+    enabled: bool = False
+    testnet: bool = False
+    #: 模拟盘：不发送任何真实委托，用实时行情在本地模拟成交/持仓/盈亏
+    paper_mode: bool = False
+    paper_initial_balance: float = Field(default=10000.0, ge=100.0, le=100_000_000.0)
+    #: 投入本金（仅看板展示）
+
+    principal_usdt: float = Field(default=0.0, ge=0.0, le=1_000_000_000.0)
+    #: confirm = 弹窗确认后下单；auto = 出现方案即自动下单
+    confirm_mode: Literal["confirm", "auto"] = "confirm"
+    #: DPAPI 加密后的 API 凭证（不会以明文落盘）
+    api_key_enc: str = ""
+    api_secret_enc: str = ""
+    #: DPAPI 加密后的测试网 API 凭证（与实盘分开保存）
+    testnet_api_key_enc: str = ""
+    testnet_api_secret_enc: str = ""
+    risk_per_trade_pct: float = Field(default=1.0, ge=0.1, le=10.0)
+    leverage: int = Field(default=5, ge=1, le=20)
+    max_positions: int = Field(default=1, ge=1, le=10)
+    daily_loss_limit_pct: float = Field(default=2.0, ge=0.1, le=50.0)
+    min_confidence: int = Field(default=60, ge=0, le=100)
+    max_price_deviation_pct: float = Field(default=3.0, ge=0.1, le=20.0)
+    #: 允许自动下单的币安合约代码，逗号分隔；留空 = 不限制
+    symbols: str = "BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT,XRPUSDT,XAUTUSDT,XAGUSDT,PAXGUSDT"
+
+
 class Settings(BaseModel):
     """Root settings object persisted to config/settings.json."""
     model_config = ConfigDict(extra="ignore")
@@ -181,6 +212,7 @@ class Settings(BaseModel):
     feishu: FeishuSettings = Field(default_factory=FeishuSettings)
     pushplus: PushPlusSettings = Field(default_factory=PushPlusSettings)
     tushare: TushareSettings = Field(default_factory=TushareSettings)
+    binance_trading: BinanceTradingSettings = Field(default_factory=BinanceTradingSettings)
 
 
 def provider_api_key_configured(settings: Settings | None) -> bool:
