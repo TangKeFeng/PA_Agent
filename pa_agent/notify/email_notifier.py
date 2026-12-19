@@ -5,6 +5,7 @@ import logging
 import os
 import smtplib
 import ssl
+import time
 from email.message import EmailMessage
 from html import escape
 from typing import TYPE_CHECKING, Any
@@ -89,14 +90,20 @@ def send_email_raw(
     msg.set_content(text_content or "")
     if html_content:
         msg.add_alternative(html_content, subtype="html")
-    try:
-        with _connect(cfg) as server:
-            server.send_message(msg, from_addr=from_addr, to_addrs=to_addrs)
-        logger.info("邮件通知已发送: '%s' -> %d 人", msg["Subject"], len(to_addrs))
-        return True, f"邮件已发送给 {len(to_addrs)} 个收件人"
-    except Exception as exc:  # noqa: BLE001
-        logger.error("发送邮件失败: %s", exc)
-        return False, f"发送失败：{exc}"
+    last_exc: Exception | None = None
+    for attempt in range(3):
+        try:
+            with _connect(cfg) as server:
+                server.send_message(msg, from_addr=from_addr, to_addrs=to_addrs)
+            logger.info("邮件通知已发送: '%s' -> %d 人", msg["Subject"], len(to_addrs))
+            return True, f"邮件已发送给 {len(to_addrs)} 个收件人"
+        except Exception as exc:  # noqa: BLE001
+            last_exc = exc
+            if attempt < 2:
+                logger.warning("发送邮件失败（第 %d 次），准备重试: %s", attempt + 1, exc)
+                time.sleep(1.5 * (attempt + 1))
+    logger.error("发送邮件失败: %s", last_exc)
+    return False, f"发送失败：{last_exc}"
 
 
 def _fmt(value: Any, default: str = "—") -> str:
