@@ -393,6 +393,11 @@ class MainWindow(QMainWindow):
         _email_action.triggered.connect(self._open_email_settings_dialog)
         menu_bar.addAction(_email_action)
 
+        # 2.2 远程分析设置 — 复用原图表/决策面板，分析走服务器
+        _remote_action = QAction("远程分析设置", self)
+        _remote_action.triggered.connect(self._open_remote_analysis_settings)
+        menu_bar.addAction(_remote_action)
+
         # 3. 其他通用设置 — 点击直接弹对话框（无下拉）
         _general_action = QAction("其他通用设置", self)
         _general_action.triggered.connect(self._open_general_settings_dialog)
@@ -3268,6 +3273,17 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "无法增量分析", reason)
             return
 
+        try:
+            from pa_agent.gui.remote_analysis import remote_enabled
+
+            if remote_enabled():
+                self._launch_remote_analysis(
+                    symbol, timeframe, bar_count, snapshot_bars, frame
+                )
+                return
+        except Exception:  # noqa: BLE001
+            logger.exception("remote analysis check failed")
+
         orchestrator = self._build_orchestrator()
         if orchestrator is None:
             self._analysis_in_progress = False
@@ -3578,7 +3594,8 @@ class MainWindow(QMainWindow):
             elif getattr(self, "_demo_mode", False):
                 self._present_decision_flow_playback(force_play=True)
 
-            self._maybe_binance_auto_trade(inner)
+            if not getattr(self, "_remote_analysis_active", False):
+                self._maybe_binance_auto_trade(inner)
 
             # ── FlowBar: mark Stage 2 done ────────────────────────────────────
             flow = getattr(self, "_flow_bar", None)
@@ -3809,6 +3826,69 @@ class MainWindow(QMainWindow):
         box.exec()
         if box.clickedButton() == btn_open:
             self._open_ai_model_settings_dialog()
+
+    def _open_remote_analysis_settings(self) -> None:
+        from pa_agent.gui.remote_analysis import RemoteAnalysisDialog
+
+        dlg = RemoteAnalysisDialog(self)
+        if dlg.exec():
+            self._status_bar.showMessage("远程分析设置已保存")
+
+    def _launch_remote_analysis(
+        self, symbol: str, timeframe: str, bar_count: int, snapshot_bars: Any, frame: Any
+    ) -> None:
+        from pa_agent.gui.remote_analysis import RemoteAnalysisWorker, load_config
+
+        cfg = load_config()
+        worker = RemoteAnalysisWorker(
+            base=cfg["base"], token=cfg["token"],
+            source=self._current_data_source_kind(),
+            symbol=symbol, timeframe=timeframe, bars=bar_count,
+        )
+        worker_id = object()
+        self._remote_worker_id = worker_id
+        self._remote_worker = worker
+        self._analysis_in_progress = True
+        self._last_analysis_had_error = False
+        self._remote_analysis_active = True
+        self._update_submit_button_state()
+        self._set_chart_refresh_paused(True)
+        self._decision_badge.setText("远程分析中…")
+        self._status_bar.showMessage("远程分析中（服务器）…")
+
+        def _status(text: str) -> None:
+            if getattr(self, "_remote_worker_id", None) is not worker_id:
+                return
+            self._status_bar.showMessage(f"远程分析：{text}")
+
+        def _finished(decision: dict) -> None:
+            if getattr(self, "_remote_worker_id", None) is not worker_id:
+                return
+            self._remote_worker = None
+            self._remote_worker_id = None
+            self._last_analysis_record = None
+            self._last_stage1_diagnosis = {}
+            try:
+                self._on_analysis_finished(decision or {})
+            finally:
+                self._remote_analysis_active = False
+                self._on_worker_done()
+
+        def _failed(message: str) -> None:
+            if getattr(self, "_remote_worker_id", None) is not worker_id:
+                return
+            self._remote_worker = None
+            self._remote_worker_id = None
+            self._remote_analysis_active = False
+            self._last_analysis_had_error = True
+            self._status_bar.showMessage(f"远程分析失败：{message}")
+            self._decision_badge.setText("")
+            self._on_worker_done()
+
+        worker.status.connect(_status)
+        worker.finished.connect(_finished)
+        worker.failed.connect(_failed)
+        start_tracked(worker, name="RemoteAnalysisWorker")
 
     def _on_analysis_error(self, message: str) -> None:
         """Unhandled exception in the analysis worker thread."""
@@ -4826,7 +4906,13 @@ class MainWindow(QMainWindow):
 
     def _submit_block_reason(self) -> str | None:
         """Human-readable reason when submit is disabled, or None if allowed."""
-        if not self._has_api_key_configured():
+        try:
+            from pa_agent.gui.remote_analysis import remote_enabled
+
+            remote_mode = remote_enabled()
+        except Exception:  # noqa: BLE001
+            remote_mode = False
+        if not remote_mode and not self._has_api_key_configured():
             return "未配置 API Key，请点击左上角「AI 模型」填写后才能分析"
         if self._demo_mode:
             return "演示模式中，请退出演示后再提交真实分析"
