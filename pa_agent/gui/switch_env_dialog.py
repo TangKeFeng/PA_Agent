@@ -259,7 +259,7 @@ class SwitchEnvDialog(QDialog):
                 return
         defaults = switch_env.LIVE_DEFAULTS if target == "live" else switch_env.PAPER_DEFAULTS
         lines = [
-            f"将切换为{'实盘' if target == 'live' else '模拟盘'}，并归档旧模式状态文件。",
+            f"将切换为{'实盘' if target == 'live' else '模拟盘'}，并自动归档旧模式状态文件与 Self-Evolving 旧局。",
             "",
             "将应用默认参数：",
             f"  paper_mode={defaults['paper_mode']}, testnet={defaults['testnet']}, confirm_mode={defaults['confirm_mode']}",
@@ -306,6 +306,6 @@ class SwitchEnvDialog(QDialog):
                 QMessageBox.information(
                     self,
                     "切换完成",
-                    "环境已切换并归档旧状态。\n请重启 PA Agent 和 Self-Evolving 后再开始交易。",
+                    "环境已切换，旧状态与 Self-Evolving 旧局已自动归档重置。\n请重启 PA Agent 后再启动 Self-Evolving 开始交易。",
                 )
                 self._refresh_status()

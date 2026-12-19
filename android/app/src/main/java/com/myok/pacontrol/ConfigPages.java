@@ -217,8 +217,8 @@ public class ConfigPages {
                 LinearLayout r2 = Ui.h(a);
                 Button toPaper = Ui.btn(a, "切换为模拟盘", 0);
                 Button toLive = Ui.btn(a, "切换为实盘", 2);
-                toPaper.setOnClickListener(v -> a.confirm("确认切换为模拟盘", "将归档旧模式状态并应用模拟盘默认风控参数，完成后需重启 PA/Self-Evolving。确定吗？", () -> switchEnv(a, out, "paper")));
-                toLive.setOnClickListener(v -> a.confirm("确认切换为实盘", "将归档旧状态并应用实盘默认参数，完成后需重启 PA/Self-Evolving，并填写实盘 Key 与预检。确定吗？", () -> switchEnv(a, out, "live")));
+                toPaper.setOnClickListener(v -> a.confirm("确认切换为模拟盘", "将归档旧模式状态并应用模拟盘默认风控参数，同时自动重置 Self-Evolving 当前局；不会平掉交易所实际持仓。确定吗？", () -> switchEnv(a, out, "paper")));
+                toLive.setOnClickListener(v -> a.confirm("确认切换为实盘", "将归档旧状态并应用实盘默认参数，同时自动重置 Self-Evolving 当前局（不平仓），完成后需填写实盘 Key 与预检。确定吗？", () -> switchEnv(a, out, "live")));
                 LinearLayout.LayoutParams r2lp = Ui.matchParams(a, 6);
                 r2lp.topMargin = Ui.dp(a, 4);
                 r2.addView(toPaper, Ui.weightParams(1f, 0));
@@ -284,7 +284,7 @@ public class ConfigPages {
         } catch (Exception ignored) {
         }
         out.setTextColor(Ui.MUTED);
-        out.setText("正在切换环境…");
+        out.setText("正在切换环境并重置 Self-Evolving…");
         a.apiPost("/api/env/switch", body, new ApiClient.Callback() {
             @Override public void onSuccess(JSONObject data) {
                 boolean ok = data.optBoolean("ok", false);
@@ -541,10 +541,17 @@ public class ConfigPages {
                 Button resetBtn = Ui.btn(a, "重置盈亏记录（可设期初权益）", 2);
                 resetBtn.setOnClickListener(v -> {
                     final EditText baseInput = Ui.numberInput(a, "输入期初权益/投入本金，如 500", "500");
+                    final Switch resetSe = Ui.switchView(a, "同时重置 Self-Evolving", false);
+                    LinearLayout wrap = Ui.v(a);
+                    int pad = Ui.dp(a, 8);
+                    wrap.setPadding(pad, 0, pad, 0);
+                    wrap.addView(baseInput);
+                    wrap.addView(resetSe);
+                    wrap.addView(Ui.text(a, "勾选会归档 SE 当前局、清空桥接并重启；不会平掉交易所持仓/挂单。", 10, Ui.MUTED, false));
                     new AlertDialog.Builder(a)
                             .setTitle("重置盈亏记录")
                             .setMessage("输入期初权益 / 投入本金（USDT），会把该值作为期初权益并同步投入本金，本期盈亏从 0 开始重新统计。实盘不删除币安历史；模拟盘会重置模拟账户；AI 成本从当前值重新累计。")
-                            .setView(baseInput)
+                            .setView(wrap)
                             .setNegativeButton("取消", null)
                             .setPositiveButton("确认重置", (d, w) -> {
                                 double val;
@@ -562,6 +569,7 @@ public class ConfigPages {
                                 try {
                                     body.put("principal_usdt", val);
                                     body.put("equity_baseline", val);
+                                    body.put("reset_self_evolving", resetSe.isChecked());
                                 } catch (Exception ignored) {
                                 }
                                 Pages.postAction(a, "/api/pnl/reset", body, "盈亏记录已重置", () -> a.openSubpage("pnl"));

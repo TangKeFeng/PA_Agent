@@ -8,11 +8,13 @@ import pyqtgraph as pg
 from PyQt6.QtCore import QObject, QTimer, Qt, pyqtSignal
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import (
+    QCheckBox,
     QDialog,
     QDialogButtonBox,
+    QDoubleSpinBox,
+    QFormLayout,
     QHBoxLayout,
     QHeaderView,
-    QInputDialog,
     QLabel,
     QMessageBox,
     QPushButton,
@@ -164,22 +166,48 @@ class BinancePnlStatsDialog(QDialog):
                 default_base = 500.0
         except Exception:  # noqa: BLE001
             default_base = 500.0
-        val, ok = QInputDialog.getDouble(
-            self,
-            "重置盈亏记录",
-            "期初权益 / 投入本金（USDT）：\n将以该值作为期初权益并同步投入本金，本期盈亏从 0 开始重新统计。\n实盘不删除币安历史成交，旧记录不再计入。",
-            default_base,
-            0.01,
-            1_000_000_000.0,
-            2,
+        dlg = QDialog(self)
+        dlg.setWindowTitle("重置盈亏记录")
+        lay = QVBoxLayout(dlg)
+        info = QLabel(
+            "将以该值作为期初权益并同步投入本金，本期盈亏从 0 开始重新统计。\n"
+            "实盘不删除币安历史成交，旧记录不再计入。"
         )
-        if not ok:
+        info.setWordWrap(True)
+        lay.addWidget(info)
+        form = QFormLayout()
+        spin = QDoubleSpinBox()
+        spin.setDecimals(2)
+        spin.setRange(0.01, 1_000_000_000.0)
+        spin.setSingleStep(10.0)
+        spin.setValue(default_base)
+        form.addRow("期初权益 / 投入本金（USDT）：", spin)
+        lay.addLayout(form)
+        se_check = QCheckBox("同时重置 Self-Evolving（归档当前局并重启，不平掉交易所持仓/订单）")
+        se_check.setChecked(False)
+        lay.addWidget(se_check)
+        box = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        box.button(QDialogButtonBox.StandardButton.Ok).setText("下一步")
+        box.button(QDialogButtonBox.StandardButton.Cancel).setText("取消")
+        box.accepted.connect(dlg.accept)
+        box.rejected.connect(dlg.reject)
+        lay.addWidget(box)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
             return
+        val = float(spin.value())
+        reset_se = se_check.isChecked()
+        lines = [
+            f"期初权益与投入本金设为 {val:.2f} U，本期盈亏从 0 开始重算。",
+            "实盘不删除币安历史；模拟盘会同时重置模拟账户；AI 成本从当前值重新累计。",
+        ]
+        if reset_se:
+            lines.append("同时重置 Self-Evolving：会归档当前局、清空桥接状态并重启服务；不会平掉交易所实际持仓/挂单。")
+        lines.append("")
+        lines.append("确定吗？")
         ans = QMessageBox.question(
             self,
             "确认重置",
-            f"期初权益与投入本金设为 {val:.2f} U，本期盈亏从 0 开始重算。\n"
-            "实盘不删除币安历史；模拟盘会同时重置模拟账户；AI 成本从当前值重新累计。\n\n确定吗？",
+            "\n".join(lines),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
@@ -192,7 +220,10 @@ class BinancePnlStatsDialog(QDialog):
 
             self._settings.binance_trading.principal_usdt = float(val)
             save_settings(self._settings, SETTINGS_JSON_PATH)
-            res = pnl_reset.reset_pnl(equity_baseline_override=float(val))
+            res = pnl_reset.reset_pnl(
+                equity_baseline_override=float(val),
+                reset_self_evolving=reset_se,
+            )
             QMessageBox.information(self, "重置完成", res.get("message", "已重置"))
         except Exception as exc:  # noqa: BLE001
             QMessageBox.warning(self, "重置失败", str(exc))

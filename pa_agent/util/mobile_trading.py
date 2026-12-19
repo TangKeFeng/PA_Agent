@@ -270,7 +270,13 @@ def reset_pnl_records(body: dict[str, Any] | None = None) -> dict[str, Any]:
         if float(getattr(settings.binance_trading, "principal_usdt", 0.0) or 0.0) != principal:
             settings.binance_trading.principal_usdt = principal
             _save_settings(settings)
-    return pnl_reset.reset_pnl(equity_baseline_override=override)
+    reset_se = body.get("reset_self_evolving") is True or str(
+        body.get("reset_self_evolving", "")
+    ).strip().lower() in ("1", "true", "yes", "on")
+    return pnl_reset.reset_pnl(
+        equity_baseline_override=override,
+        reset_self_evolving=reset_se,
+    )
 
 
 def send_email_test() -> dict[str, Any]:

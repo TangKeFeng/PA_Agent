@@ -452,43 +452,14 @@ def env_switch(target: str) -> dict[str, Any]:
     ok = rc == 0
     msg = out or ("环境已切换" if ok else "切换失败")
     if ok:
-        msg += "\n请重启 PA Agent 与 Self-Evolving 使新环境生效。"
+        msg += "\n请重启 PA Agent 使新环境设置完全生效。"
     return {"ok": ok, "rc": rc, "output": out, "message": msg}
 
 
 def stop_self_evolving() -> dict[str, Any]:
-    import subprocess
+    from pa_agent.util import se_control
 
-    ps = r"""
-$conns = Get-NetTCPConnection -State Listen -LocalPort 8777 -ErrorAction SilentlyContinue
-$pids = @($conns | Select-Object -ExpandProperty OwningProcess -Unique)
-$stopped = @()
-foreach ($procId in $pids) {
-  $p = Get-CimInstance Win32_Process -Filter ("ProcessId=" + $procId) -ErrorAction SilentlyContinue
-  if ($p -and $p.CommandLine -match 'web\.server') {
-    Stop-Process -Id $procId -Force -ErrorAction SilentlyContinue
-    $stopped += $procId
-  }
-}
-Get-CimInstance Win32_Process | Where-Object {
-  $_.Name -eq 'python.exe' -and $_.CommandLine -match 'Self-Evolving_Trader.*web\.server'
-} | ForEach-Object {
-  Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
-  $stopped += $_.ProcessId
-}
-if ($stopped.Count -gt 0) { Write-Output ('STOPPED ' + (($stopped | Select-Object -Unique) -join ',')) }
-else { Write-Output 'NOT_RUNNING' }
-"""
-    try:
-        r = subprocess.run(
-            ["powershell.exe", "-NoProfile", "-Command", ps],
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-        out = ((r.stdout or "") + (r.stderr or "")).strip()
-        return {"ok": r.returncode == 0, "message": out or "已停止", "output": out}
-    except Exception as exc:  # noqa: BLE001
-        return {"ok": False, "message": f"停止失败：{exc}", "output": str(exc)}
+    return se_control.stop_self_evolving()
 
 
 # ── Aggregate state ──────────────────────────────────────────────────────────

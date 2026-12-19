@@ -56,6 +56,7 @@ def reset_pnl(
     *,
     path: Path | None = None,
     equity_baseline_override: float | None = None,
+    reset_self_evolving: bool = False,
 ) -> dict[str, Any]:
     """记录当前时间为新统计起点；模拟盘同时清空本地模拟账户。"""
     from pa_agent.config.paths import SETTINGS_JSON_PATH
@@ -114,4 +115,17 @@ def reset_pnl(
     msg = "盈亏记录已重置（仅统计此刻之后的新记录，不影响交易所历史）"
     if equity_base is not None:
         msg += f"；期初权益 {equity_base:.2f} U"
-    return {"ok": True, "message": msg + extra, "baseline": data}
+    se_result: dict[str, Any] | None = None
+    if reset_self_evolving:
+        try:
+            from pa_agent.util import se_control
+
+            se_result = se_control.reset_self_evolving(restart_if_running=True)
+            msg += f"；{se_result.get('message', 'Self-Evolving 已重置')}"
+        except Exception as exc:  # noqa: BLE001
+            se_result = {"ok": False, "message": f"Self-Evolving 重置失败：{exc}"}
+            msg += f"；{se_result['message']}"
+    result: dict[str, Any] = {"ok": True, "message": msg + extra, "baseline": data}
+    if se_result is not None:
+        result["self_evolving"] = se_result
+    return result

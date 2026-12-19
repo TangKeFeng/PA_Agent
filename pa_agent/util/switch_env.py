@@ -252,6 +252,19 @@ def _switch(target: str, *, dry_run: bool, yes: bool, force: bool) -> int:
         if ans != "YES":
             print("已取消。")
             return 1
+    se_was_running = _port_open(8777)
+    if se_was_running:
+        try:
+            from pa_agent.util import se_control
+
+            print("检测到 Self-Evolving 运行中，先停止以便归档旧局…")
+            se_control.stop_self_evolving()
+            for _ in range(20):
+                if not _port_open(8777):
+                    break
+                time.sleep(0.25)
+        except Exception as exc:  # noqa: BLE001
+            print(f"停止 Self-Evolving 失败（继续归档）：{exc}")
     tag = f"{'paper' if currently_paper else 'live'}_to_{target}"
     _archive_state(tag)
     bt.update(defaults)
@@ -264,6 +277,17 @@ def _switch(target: str, *, dry_run: bool, yes: bool, force: bool) -> int:
         print("已建立新的盈亏统计基线（旧记录不再计入盈亏报表）。")
     except Exception as exc:  # noqa: BLE001
         print(f"盈亏基线重置失败（不影响切换）：{exc}")
+    if se_was_running:
+        try:
+            from pa_agent.util import se_control
+
+            se_res = se_control.start_self_evolving()
+            if se_res.get("ok"):
+                print("Self-Evolving 已自动重置并重启为全新局（不会平掉交易所持仓）。")
+            else:
+                print(f"Self-Evolving 重启失败：{se_res.get('message')}")
+        except Exception as exc:  # noqa: BLE001
+            print(f"Self-Evolving 重启失败：{exc}")
     print("已更新 config/settings.json。")
     if target == "live":
         print("\n后续步骤：")
