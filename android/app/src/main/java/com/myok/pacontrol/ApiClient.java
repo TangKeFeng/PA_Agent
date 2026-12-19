@@ -63,6 +63,18 @@ public class ApiClient {
         return !getToken().isEmpty();
     }
 
+    public String getLastAnalysisJobId() {
+        return prefs.getString("analysis_job_id", "");
+    }
+
+    public void saveAnalysisJobId(String jobId) {
+        prefs.edit().putString("analysis_job_id", jobId == null ? "" : jobId.trim()).apply();
+    }
+
+    public void clearAnalysisJobId() {
+        prefs.edit().remove("analysis_job_id").apply();
+    }
+
     public void get(String path, Callback cb) {
         runAsync(() -> request("GET", path, null), cb);
     }

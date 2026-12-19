@@ -352,6 +352,7 @@ public class ToolPages {
         submitCard.addView(orderBtn);
         final JSONObject[] lastDecision = {null};
         final String[] lastMarket = {"", ""};
+        resumeAnalysis(a, status, resultView, submitBtn, orderBtn, lastDecision, lastMarket);
         orderBtn.setOnClickListener(v -> {
             if (lastDecision[0] == null) return;
             a.confirm("确认按方案下单", "将按最近分析方案执行下单（复用白名单、风控、置信度校验与保护单）。确定吗？", () -> {
@@ -473,6 +474,7 @@ public class ToolPages {
                         return;
                     }
                     String jobId = data.optString("job_id", "");
+                    a.api.saveAnalysisJobId(jobId);
                     lastMarket[0] = sym;
                     lastMarket[1] = tf;
                     status.setText("排队中…");
@@ -525,6 +527,84 @@ public class ToolPages {
         });
     }
 
+    private static void resumeAnalysis(MainActivity a, TextView status, TextView resultView, Button submitBtn, Button orderBtn, JSONObject[] lastDecision, String[] lastMarket) {
+        String jobId = a.api.getLastAnalysisJobId().trim();
+        if (jobId.isEmpty()) return;
+        status.setTextColor(Ui.MUTED);
+        status.setText("正在恢复上次分析状态…");
+        a.apiGet("/api/analysis/status?job_id=" + jobId, new ApiClient.Callback() {
+            @Override public void onSuccess(JSONObject data) {
+                if (!data.optBoolean("ok", false)) {
+                    a.api.clearAnalysisJobId();
+                    submitBtn.setEnabled(true);
+                    status.setTextColor(Ui.MUTED);
+                    status.setText("先获取数据，再提交分析");
+                    return;
+                }
+                String st = data.optString("status", "");
+                if ("done".equals(st)) {
+                    renderAnalysisResult(data, status, resultView, submitBtn, orderBtn, lastDecision, lastMarket);
+                    return;
+                }
+                if ("error".equals(st)) {
+                    submitBtn.setEnabled(true);
+                    status.setTextColor(Ui.RED);
+                    status.setText("分析失败：" + data.optString("error", ""));
+                    return;
+                }
+                submitBtn.setEnabled(false);
+                status.setTextColor(Ui.MUTED);
+                status.setText(data.optString("stage", "运行中") + "（" + st + "）…");
+                pollJob(a, jobId, status, resultView, submitBtn, orderBtn, lastDecision, lastMarket, 0);
+            }
+            @Override public void onError(String error) {
+                status.setTextColor(Ui.MUTED);
+                status.setText("恢复分析状态失败：" + error);
+            }
+        });
+    }
+
+    private static void renderAnalysisResult(JSONObject data, TextView status, TextView resultView, Button submitBtn, Button orderBtn, JSONObject[] lastDecision, String[] lastMarket) {
+        submitBtn.setEnabled(true);
+        status.setTextColor(Ui.GREEN);
+        status.setText("分析完成");
+        JSONObject result = data.optJSONObject("result");
+        if (result == null) {
+            resultView.setTextColor(Ui.MUTED);
+            resultView.setText("已完成，但未返回结果");
+            return;
+        }
+        if (!field(result, "symbol", "").isEmpty()) lastMarket[0] = result.optString("symbol", lastMarket[0]);
+        if (!field(result, "timeframe", "").isEmpty()) lastMarket[1] = result.optString("timeframe", lastMarket[1]);
+        JSONObject decWrap = result.optJSONObject("stage2_decision");
+        JSONObject dec = decWrap == null ? null : decWrap.optJSONObject("decision");
+        lastDecision[0] = dec == null ? decWrap : dec;
+        StringBuilder sb = new StringBuilder();
+        if (dec != null) {
+            String dir = field(dec, "order_direction", "—");
+            String otype = field(dec, "order_type", "不下单");
+            boolean tradable = !"不下单".equals(otype) && !"—".equals(dir);
+            sb.append("方向/类型：").append(dir).append(" · ").append(otype);
+            sb.append("\n交易置信度：").append(dec.optInt("trade_confidence", 0))
+                    .append(" · 诊断置信度：").append(dec.optInt("diagnosis_confidence", 0));
+            sb.append("\n入场：").append(price(dec, "entry_price"))
+                    .append("　止损：").append(price(dec, "stop_loss_price"));
+            sb.append("\nTP1：").append(price(dec, "take_profit_price"))
+                    .append("　TP2：").append(price(dec, "take_profit_price_2"));
+            String reason = field(dec, "reasoning", "");
+            if (!reason.isEmpty()) {
+                if (reason.length() > 320) reason = reason.substring(0, 320) + "…";
+                sb.append("\n理由：").append(reason);
+            }
+            orderBtn.setVisibility(tradable ? View.VISIBLE : View.GONE);
+        } else {
+            sb.append(decWrap == null ? result.toString() : decWrap.toString());
+            orderBtn.setVisibility(View.GONE);
+        }
+        resultView.setTextColor(Ui.TEXT);
+        resultView.setText(sb.toString());
+    }
+
     private static String field(JSONObject o, String key, String fallback) {
         if (o == null || o.isNull(key)) return fallback;
         String v = o.optString(key, "");
@@ -552,41 +632,7 @@ public class ToolPages {
                     String st = data.optString("status", "");
                     String stage = data.optString("stage", "");
                     if ("done".equals(st)) {
-                        submitBtn.setEnabled(true);
-                        status.setTextColor(Ui.GREEN);
-                        status.setText("分析完成");
-                        JSONObject result = data.optJSONObject("result");
-                        if (result != null) {
-                            if (!field(result, "symbol", "").isEmpty()) lastMarket[0] = result.optString("symbol", lastMarket[0]);
-                            if (!field(result, "timeframe", "").isEmpty()) lastMarket[1] = result.optString("timeframe", lastMarket[1]);
-                            JSONObject decWrap = result.optJSONObject("stage2_decision");
-                            JSONObject dec = decWrap == null ? null : decWrap.optJSONObject("decision");
-                            lastDecision[0] = dec == null ? decWrap : dec;
-                            StringBuilder sb = new StringBuilder();
-                            if (dec != null) {
-                                String dir = field(dec, "order_direction", "—");
-                                String otype = field(dec, "order_type", "不下单");
-                                boolean tradable = !"不下单".equals(otype) && !"—".equals(dir);
-                                sb.append("方向/类型：").append(dir).append(" · ").append(otype);
-                                sb.append("\n交易置信度：").append(dec.optInt("trade_confidence", 0))
-                                        .append(" · 诊断置信度：").append(dec.optInt("diagnosis_confidence", 0));
-                                sb.append("\n入场：").append(price(dec, "entry_price"))
-                                        .append("　止损：").append(price(dec, "stop_loss_price"));
-                                sb.append("\nTP1：").append(price(dec, "take_profit_price"))
-                                        .append("　TP2：").append(price(dec, "take_profit_price_2"));
-                                String reason = field(dec, "reasoning", "");
-                                if (!reason.isEmpty()) {
-                                    if (reason.length() > 320) reason = reason.substring(0, 320) + "…";
-                                    sb.append("\n理由：").append(reason);
-                                }
-                                orderBtn.setVisibility(tradable ? View.VISIBLE : View.GONE);
-                            } else {
-                                sb.append(decWrap == null ? result.toString() : decWrap.toString());
-                                orderBtn.setVisibility(View.GONE);
-                            }
-                            resultView.setTextColor(Ui.TEXT);
-                            resultView.setText(sb.toString());
-                        }
+                        renderAnalysisResult(data, status, resultView, submitBtn, orderBtn, lastDecision, lastMarket);
                     } else if ("error".equals(st)) {
                         submitBtn.setEnabled(true);
                         status.setTextColor(Ui.RED);
