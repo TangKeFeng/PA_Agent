@@ -524,6 +524,29 @@ class _Handler(BaseHTTPRequestHandler):
         if path in ("/", "/index.html"):
             self._send(200, _HTML.encode("utf-8"), "text/html; charset=utf-8")
             return
+        if path == "/apk":
+            if not self._token_ok(allow_query=True):
+                self._send_json(401, {"ok": False, "error": "unauthorized"})
+                return
+            import os
+            from pa_agent.config.paths import PROJECT_ROOT
+
+            apk_path = Path(os.environ.get("PA_APK_PATH") or (PROJECT_ROOT / "android" / "app" / "build" / "outputs" / "apk" / "debug" / "app-debug.apk"))
+            if not apk_path.is_file():
+                self._send_json(404, {"ok": False, "error": "APK 尚未构建"})
+                return
+            data = apk_path.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/vnd.android.package-archive")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Content-Disposition", 'attachment; filename="PA-Control-debug.apk"')
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            try:
+                self.wfile.write(data)
+            except Exception:  # noqa: BLE001
+                pass
+            return
         if not path.startswith("/api/"):
             self._send(404, b"not found", "text/plain; charset=utf-8")
             return
