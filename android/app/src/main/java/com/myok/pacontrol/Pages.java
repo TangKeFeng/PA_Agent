@@ -106,20 +106,31 @@ public class Pages {
         c.addView(head);
 
         LinearLayout main = Ui.card(a);
-        main.addView(Ui.label(a, "总权益 (USDT)"));
+        main.addView(Ui.label(a, "总权益 · 交易所实际 (USDT)"));
         main.addView(Ui.text(a, money(dbl(acc, "equity", 0)), 26, Ui.TEXT, true));
         double pnl = dbl(acc, "trade_pnl", 0);
         double ret = dbl(data, "return_pct", 0);
         main.addView(Ui.text(a, "交易盈亏 " + fmtSigned(pnl) + "　收益率 " + fmtSigned(ret) + "%", 11, tone(pnl), true));
+        double principal = dbl(acc, "principal", 0);
+        boolean hasEqb = data.has("equity_baseline") && !data.isNull("equity_baseline");
+        double eqb = hasEqb ? dbl(data, "equity_baseline", 0) : 0;
+        boolean hasPeriod = data.has("period_pnl_usdt") && !data.isNull("period_pnl_usdt");
+        double periodPnl = hasPeriod ? dbl(data, "period_pnl_usdt", 0) : 0;
+        String baseTxt = "投入本金 " + money(principal) + " U"
+                + (eqb > 0 ? "　期初权益 " + money(eqb) + " U" : "")
+                + "　本期盈亏 " + (hasPeriod ? fmtSigned(periodPnl) + " U" : "—");
+        main.addView(Ui.text(a, baseTxt, 11, hasPeriod ? tone(periodPnl) : Ui.MUTED, true));
         c.addView(main);
 
-        int[] tones = {tone(dbl(acc, "unrealized", 0)), tone(dbl(data, "net_profit_usdt", 0))};
+        int[] tones = {tone(dbl(acc, "unrealized", 0)), tone(dbl(data, "net_profit_usdt", 0)), hasPeriod ? tone(periodPnl) : 0};
         gridFields(a, c,
                 new String[][]{
                         {"浮动盈亏", fmtSigned(dbl(acc, "unrealized", 0))},
                         {"AI成本→净利", fmtSigned(dbl(data, "net_profit_usdt", 0)) + " U"},
                         {"余额 / 可用", money(dbl(acc, "balance", 0)) + " / " + money(dbl(acc, "available", 0))},
                         {"已实现", fmtSigned(dbl(acc, "realized", 0))},
+                        {"投入本金", money(principal) + " U"},
+                        {"本期盈亏", hasPeriod ? fmtSigned(periodPnl) + " U" : "—"},
                 }, tones);
 
         LinearLayout posCard = Ui.card(a);
