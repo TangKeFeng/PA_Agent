@@ -32,7 +32,10 @@ _SERVER: ThreadingHTTPServer | None = None
 _THREAD: threading.Thread | None = None
 _CACHE_LOCK = threading.Lock()
 _CACHE: tuple[float, dict[str, Any]] = (0.0, {})
-_CACHE_TTL_S = 4.0
+_CACHE_TTL_S = 15.0
+_SUMMARY_WORKER_STOP = threading.Event()
+_SUMMARY_WORKER: threading.Thread | None = None
+_SUMMARY_WORKER_LOCK = threading.Lock()
 
 
 def get_token() -> str:
@@ -63,11 +66,12 @@ _TRADING_INCOME_TYPES = {
 
 def _live_summary(cfg: Any) -> dict[str, Any]:
     """Live / testnet account snapshot via signed Binance API."""
+    from concurrent.futures import ThreadPoolExecutor
+
     from pa_agent.trading.auto_trade import make_client
     from pa_agent.util import token_stats
 
     client = make_client(cfg)
-    bal = client.get_usdt_balance()
     whitelist = [
         s.strip().upper()
         for s in str(getattr(cfg, "symbols", "")).replace("，", ",").split(",")
@@ -77,18 +81,33 @@ def _live_summary(cfg: Any) -> dict[str, Any]:
     def _in_scope(sym: Any) -> bool:
         return (not whitelist) or (str(sym or "").upper() in whitelist)
 
-    # Everything below is scoped to the strategy whitelist (manual positions on
-    # other coins in the same account are excluded).
-    positions_raw = [p for p in client.get_positions() if _in_scope(p.get("symbol"))]
-    orders_raw: list[dict[str, Any]] = []
-    for _sym in (whitelist or [None]):
-        orders_raw.extend(o for o in client.get_open_orders(_sym) if _in_scope(o.get("symbol")))
-    try:
-        from pa_agent.util.pnl_stats import fetch_whitelist_income
+    def _fetch_positions() -> list[dict[str, Any]]:
+        return [p for p in client.get_positions() if _in_scope(p.get("symbol"))]
 
-        incomes = fetch_whitelist_income(client, whitelist, days=30)
-    except Exception:  # noqa: BLE001
-        incomes = []
+    def _fetch_orders() -> list[dict[str, Any]]:
+        rows: list[dict[str, Any]] = []
+        for _sym in (whitelist or [None]):
+            rows.extend(o for o in client.get_open_orders(_sym) if _in_scope(o.get("symbol")))
+        return rows
+
+    def _fetch_income() -> list[dict[str, Any]]:
+        try:
+            from pa_agent.util.pnl_stats import fetch_whitelist_income
+
+            return fetch_whitelist_income(client, whitelist, days=30)
+        except Exception:  # noqa: BLE001
+            return []
+
+    # 展开为并行请求，避免 3 个品种挂单等串行查询把 5 秒刷新拖慢到 10 秒。
+    with ThreadPoolExecutor(max_workers=4, thread_name_prefix="dash-summary") as pool:
+        f_bal = pool.submit(client.get_usdt_balance)
+        f_pos = pool.submit(_fetch_positions)
+        f_ord = pool.submit(_fetch_orders)
+        f_inc = pool.submit(_fetch_income)
+        bal = f_bal.result()
+        positions_raw = f_pos.result()
+        orders_raw = f_ord.result()
+        incomes = f_inc.result()
 
     per: dict[str, dict[str, Any]] = {}
 
@@ -252,12 +271,12 @@ def _live_summary(cfg: Any) -> dict[str, Any]:
     }
 
 
-def build_summary() -> dict[str, Any]:
-    """Collect account snapshot for the mobile page (cached ~2s)."""
+def build_summary(*, force: bool = False) -> dict[str, Any]:
+    """Collect account snapshot for the mobile page (cached, refreshed by worker)."""
     global _CACHE
     now = time.time()
     with _CACHE_LOCK:
-        if _CACHE[1] and now - _CACHE[0] < _CACHE_TTL_S:
+        if not force and _CACHE[1] and now - _CACHE[0] < _CACHE_TTL_S:
             return _CACHE[1]
     from pa_agent.config.paths import SETTINGS_JSON_PATH
     from pa_agent.config.settings import load_settings
@@ -286,7 +305,7 @@ def build_summary() -> dict[str, Any]:
                 "return_pct": None,
             }
         with _CACHE_LOCK:
-            _CACHE = (now, summary)
+            _CACHE = (time.time(), summary)
         return summary
     initial = float(getattr(cfg, "paper_initial_balance", 10000.0) or 10000.0)
     client = paper_broker.PaperClient(initial)
@@ -396,7 +415,7 @@ def build_summary() -> dict[str, Any]:
     except Exception:  # noqa: BLE001
         pass
     with _CACHE_LOCK:
-        _CACHE = (now, summary)
+        _CACHE = (time.time(), summary)
     return summary
 
 
@@ -517,6 +536,27 @@ def _invalidate_summary_cache() -> None:
     global _CACHE
     with _CACHE_LOCK:
         _CACHE = (0.0, {})
+
+
+def _summary_worker_loop() -> None:
+    while not _SUMMARY_WORKER_STOP.is_set():
+        try:
+            build_summary(force=True)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("summary refresh failed: %s", exc)
+        _SUMMARY_WORKER_STOP.wait(1.0)
+
+
+def _start_summary_worker() -> None:
+    global _SUMMARY_WORKER
+    with _SUMMARY_WORKER_LOCK:
+        if _SUMMARY_WORKER is not None and _SUMMARY_WORKER.is_alive():
+            return
+        _SUMMARY_WORKER_STOP.clear()
+        _SUMMARY_WORKER = threading.Thread(
+            target=_summary_worker_loop, name="pa-summary-refresh", daemon=True
+        )
+        _SUMMARY_WORKER.start()
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -792,6 +832,7 @@ def start(port: int = DEFAULT_PORT, host: str = "0.0.0.0") -> tuple[int, str]:
         t = threading.Thread(target=httpd.serve_forever, name="pa-mobile-dashboard", daemon=True)
         t.start()
         _SERVER, _THREAD = httpd, t
+        _start_summary_worker()
         logger.info("Mobile dashboard listening on http://%s:%s/", host, bound)
         return bound, get_token()
 

@@ -40,10 +40,20 @@ public class MainActivity extends Activity {
         @Override
         public void run() {
             if (!"home".equals(currentTab) && !"strategy".equals(currentTab)) return;
-            if (subpage == null) refreshTab(false);
+            if (subpage != null) return;
+            handler.removeCallbacks(this);
             handler.postDelayed(this, 5000);
+            refreshTab(false);
         }
     };
+
+    private void schedulePoll(long delayMs) {
+        if (handler == null) return;
+        handler.removeCallbacks(pollRunnable);
+        if (api.hasConnection() && ("home".equals(currentTab) || "strategy".equals(currentTab)) && subpage == null) {
+            handler.postDelayed(pollRunnable, delayMs);
+        }
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -179,6 +189,7 @@ public class MainActivity extends Activity {
             return;
         }
         refreshTab(true);
+        schedulePoll(5000);
     }
 
     public void openSubpage(String key) {
@@ -258,10 +269,6 @@ public class MainActivity extends Activity {
                 else if ("trade".equals(tab)) Pages.showTrade(MainActivity.this, content, data);
                 else if ("strategy".equals(tab)) Pages.showStrategy(MainActivity.this, content, data);
                 toolbarSub.setText("更新 " + data.optString("ts", "") + " · 5秒轮询");
-                if ("home".equals(tab) || "strategy".equals(tab)) {
-                    handler.removeCallbacks(pollRunnable);
-                    handler.postDelayed(pollRunnable, 5000);
-                }
             }
             @Override public void onError(String error) {
                 loading = false;
@@ -272,10 +279,6 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams lp = Ui.matchParams(MainActivity.this, 8);
                 lp.topMargin = Ui.dp(MainActivity.this, 10);
                 content.addView(retry, lp);
-                if ("home".equals(tab) || "strategy".equals(tab)) {
-                    handler.removeCallbacks(pollRunnable);
-                    handler.postDelayed(pollRunnable, 8000);
-                }
             }
         });
     }
@@ -283,10 +286,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (api.hasConnection() && ("home".equals(currentTab) || "strategy".equals(currentTab)) && subpage == null) {
-            handler.removeCallbacks(pollRunnable);
-            handler.postDelayed(pollRunnable, 5000);
-        }
+        schedulePoll(5000);
     }
 
     @Override
