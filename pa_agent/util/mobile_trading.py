@@ -243,10 +243,24 @@ def update_email_settings(body: dict[str, Any]) -> dict[str, Any]:
     return email_public(settings)
 
 
-def reset_pnl_records() -> dict[str, Any]:
+def reset_pnl_records(body: dict[str, Any] | None = None) -> dict[str, Any]:
     from pa_agent.util import pnl_reset
 
-    return pnl_reset.reset_pnl()
+    body = body if isinstance(body, dict) else {}
+    raw = body.get("equity_baseline", body.get("initial_equity"))
+    override = None
+    if raw not in (None, ""):
+        try:
+            override = float(raw)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("期初权益格式不正确") from exc
+        if override <= 0:
+            raise ValueError("期初权益必须大于 0")
+        settings = _load_settings()
+        if float(getattr(settings.binance_trading, "principal_usdt", 0.0) or 0.0) != override:
+            settings.binance_trading.principal_usdt = override
+            _save_settings(settings)
+    return pnl_reset.reset_pnl(equity_baseline_override=override)
 
 
 def send_email_test() -> dict[str, Any]:

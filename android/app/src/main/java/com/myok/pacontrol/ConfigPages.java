@@ -527,14 +527,36 @@ public class ConfigPages {
                     evCard.addView(row);
                 }
                 c.addView(evCard);
-                Button resetBtn = Ui.btn(a, "重置盈亏记录", 2);
-                resetBtn.setOnClickListener(v -> a.confirm(
-                        "确认重置盈亏记录",
-                        "将把当前时间设为新统计起点：实盘不删除币安历史，旧记录不再计入；模拟盘会同时重置模拟账户；AI 成本从当前值重新累计。确定吗？",
-                        () -> {
-                            JSONObject body = new JSONObject();
-                            Pages.postAction(a, "/api/pnl/reset", body, "盈亏记录已重置", () -> a.openSubpage("pnl"));
-                        }));
+                Button resetBtn = Ui.btn(a, "重置盈亏记录（可设期初权益）", 2);
+                resetBtn.setOnClickListener(v -> {
+                    final double curBase = eqb > 0 ? eqb : 500.0;
+                    final EditText baseInput = Ui.numberInput(a, "输入期初权益，如 500", String.valueOf(curBase));
+                    new AlertDialog.Builder(a)
+                            .setTitle("重置盈亏记录")
+                            .setMessage("输入期初权益 / 投入本金（USDT），会把当前时间设为新统计起点并同步投入本金。实盘不删除币安历史；模拟盘会重置模拟账户；AI 成本从当前值重新累计。")
+                            .setView(baseInput)
+                            .setNegativeButton("取消", null)
+                            .setPositiveButton("确认重置", (d, w) -> {
+                                double val;
+                                try {
+                                    val = Double.parseDouble(baseInput.getText().toString().trim());
+                                } catch (Exception ex) {
+                                    a.toast("期初权益格式不正确");
+                                    return;
+                                }
+                                if (val <= 0) {
+                                    a.toast("期初权益必须大于 0");
+                                    return;
+                                }
+                                JSONObject body = new JSONObject();
+                                try {
+                                    body.put("equity_baseline", val);
+                                } catch (Exception ignored) {
+                                }
+                                Pages.postAction(a, "/api/pnl/reset", body, "盈亏记录已重置", () -> a.openSubpage("pnl"));
+                            })
+                            .show();
+                });
                 LinearLayout.LayoutParams rlp = Ui.matchParams(a, 8);
                 rlp.topMargin = Ui.dp(a, 8);
                 c.addView(resetBtn, rlp);

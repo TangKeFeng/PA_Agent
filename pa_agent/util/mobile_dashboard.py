@@ -711,7 +711,7 @@ class _Handler(BaseHTTPRequestHandler):
                 _invalidate_summary_cache()
                 self._send_json(200, res)
             elif path == "/api/pnl/reset":
-                res = mt.reset_pnl_records()
+                res = mt.reset_pnl_records(body)
                 _invalidate_summary_cache()
                 self._send_json(200, res)
             elif path == "/api/order/from_analysis":

@@ -12,6 +12,7 @@ from PyQt6.QtWidgets import (
     QDialogButtonBox,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QMessageBox,
     QPushButton,
@@ -156,22 +157,41 @@ class BinancePnlStatsDialog(QDialog):
     # ── data loading ──────────────────────────────────────────────────────────
 
     def _on_reset_pnl(self) -> None:
-        ans = QMessageBox.question(
+        try:
+            from pa_agent.util.pnl_reset import load_baseline
+
+            default_base = float(load_baseline().get("equity_baseline") or 500.0)
+        except Exception:  # noqa: BLE001
+            default_base = 500.0
+        val, ok = QInputDialog.getDouble(
             self,
             "重置盈亏记录",
-            "将把当前时间设为新的盈亏统计起点：\n"
-            "• 实盘：不删除币安历史成交，旧记录不再计入本统计；\n"
-            "• 模拟盘：同时重置模拟账户与旧记录；\n"
-            "• AI 成本也会从当前值重新累计。\n\n确定重置吗？",
+            "期初权益 / 投入本金（USDT）：\n将把当前时间设为新统计起点；实盘不删除币安历史成交，旧记录不再计入。",
+            default_base,
+            0.01,
+            1_000_000_000.0,
+            2,
+        )
+        if not ok:
+            return
+        ans = QMessageBox.question(
+            self,
+            "确认重置",
+            f"将按 {val:.2f} U 期初权益重新统计盈亏，并把投入本金同步设为 {val:.2f} U。\n"
+            "实盘不删除币安历史；模拟盘会同时重置模拟账户；AI 成本从当前值重新累计。\n\n确定吗？",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
         if ans != QMessageBox.StandardButton.Yes:
             return
         try:
+            from pa_agent.config.paths import SETTINGS_JSON_PATH
+            from pa_agent.config.settings import save_settings
             from pa_agent.util import pnl_reset
 
-            res = pnl_reset.reset_pnl()
+            self._settings.binance_trading.principal_usdt = float(val)
+            save_settings(self._settings, SETTINGS_JSON_PATH)
+            res = pnl_reset.reset_pnl(equity_baseline_override=float(val))
             QMessageBox.information(self, "重置完成", res.get("message", "已重置"))
         except Exception as exc:  # noqa: BLE001
             QMessageBox.warning(self, "重置失败", str(exc))

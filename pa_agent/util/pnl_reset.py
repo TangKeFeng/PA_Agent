@@ -38,7 +38,12 @@ def equity_baseline() -> float | None:
         return None
 
 
-def reset_pnl(settings: Any = None, *, path: Path | None = None) -> dict[str, Any]:
+def reset_pnl(
+    settings: Any = None,
+    *,
+    path: Path | None = None,
+    equity_baseline_override: float | None = None,
+) -> dict[str, Any]:
     """记录当前时间为新统计起点；模拟盘同时清空本地模拟账户。"""
     from pa_agent.config.paths import SETTINGS_JSON_PATH
     from pa_agent.config.settings import load_settings
@@ -74,6 +79,13 @@ def reset_pnl(settings: Any = None, *, path: Path | None = None) -> dict[str, An
                 extra = f"；期初权益获取失败：{exc}"
     except Exception as exc:  # noqa: BLE001
         extra = f"；模拟盘重置失败：{exc}"
+    if equity_baseline_override is not None:
+        try:
+            ov = float(equity_baseline_override)
+            if ov > 0:
+                equity_base = round(ov, 4)
+        except (TypeError, ValueError):
+            pass
     data = {
         "reset_at_ms": now_ms,
         "reset_at": time.strftime("%Y-%m-%d %H:%M:%S"),
