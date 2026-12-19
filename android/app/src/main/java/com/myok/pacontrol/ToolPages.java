@@ -228,6 +228,26 @@ public class ToolPages {
         final TextView resultView = Ui.text(a, "", 11, Ui.TEXT, false);
         resultView.setPadding(0, Ui.dp(a, 6), 0, 0);
         submitCard.addView(resultView);
+        final Button orderBtn = Ui.btn(a, "按方案下单（确认）", 2);
+        orderBtn.setVisibility(View.GONE);
+        submitCard.addView(orderBtn);
+        final JSONObject[] lastDecision = {null};
+        final String[] lastMarket = {"", ""};
+        orderBtn.setOnClickListener(v -> {
+            if (lastDecision[0] == null) return;
+            a.confirm("确认按方案下单", "将按最近分析方案执行下单（复用白名单、风控、置信度校验与保护单）。确定吗？", () -> {
+                JSONObject body = new JSONObject();
+                try {
+                    body.put("symbol", lastMarket[0]);
+                    body.put("timeframe", lastMarket[1]);
+                    body.put("decision", lastDecision[0]);
+                } catch (Exception ignored) {
+                }
+                Pages.postAction(a, "/api/order/from_analysis", body, "下单结果", () -> {
+                    orderBtn.setVisibility(View.GONE);
+                });
+            });
+        });
         c.addView(submitCard);
 
         final boolean[] loadingSources = {false};
@@ -334,8 +354,10 @@ public class ToolPages {
                         return;
                     }
                     String jobId = data.optString("job_id", "");
+                    lastMarket[0] = sym;
+                    lastMarket[1] = tf;
                     status.setText("排队中…");
-                    pollJob(a, jobId, status, resultView, submitBtn, 0);
+                    pollJob(a, jobId, status, resultView, submitBtn, orderBtn, lastDecision, lastMarket, 0);
                 }
                 @Override public void onError(String error) {
                     submitBtn.setEnabled(true);
@@ -384,7 +406,19 @@ public class ToolPages {
         });
     }
 
-    private static void pollJob(MainActivity a, String jobId, TextView status, TextView resultView, Button submitBtn, int attempt) {
+    private static String field(JSONObject o, String key, String fallback) {
+        if (o == null || o.isNull(key)) return fallback;
+        String v = o.optString(key, "");
+        return v == null || v.isEmpty() || "null".equals(v) ? fallback : v;
+    }
+
+    private static String price(JSONObject o, String key) {
+        if (o == null || o.isNull(key)) return "—";
+        double v = o.optDouble(key, 0);
+        return v > 0 ? String.valueOf(v) : "—";
+    }
+
+    private static void pollJob(MainActivity a, String jobId, TextView status, TextView resultView, Button submitBtn, Button orderBtn, JSONObject[] lastDecision, String[] lastMarket, int attempt) {
         Handler main = new Handler(Looper.getMainLooper());
         main.postDelayed(() -> {
             if (status.getParent() == null) return; // page left
@@ -404,11 +438,35 @@ public class ToolPages {
                         status.setText("分析完成");
                         JSONObject result = data.optJSONObject("result");
                         if (result != null) {
-                            JSONObject dec = result.optJSONObject("stage2_decision");
-                            String txt = dec == null ? result.toString() : dec.toString();
-                            if (txt.length() > 4000) txt = txt.substring(0, 4000) + "…";
+                            if (!field(result, "symbol", "").isEmpty()) lastMarket[0] = result.optString("symbol", lastMarket[0]);
+                            if (!field(result, "timeframe", "").isEmpty()) lastMarket[1] = result.optString("timeframe", lastMarket[1]);
+                            JSONObject decWrap = result.optJSONObject("stage2_decision");
+                            JSONObject dec = decWrap == null ? null : decWrap.optJSONObject("decision");
+                            lastDecision[0] = dec == null ? decWrap : dec;
+                            StringBuilder sb = new StringBuilder();
+                            if (dec != null) {
+                                String dir = field(dec, "order_direction", "—");
+                                String otype = field(dec, "order_type", "不下单");
+                                boolean tradable = !"不下单".equals(otype) && !"—".equals(dir);
+                                sb.append("方向/类型：").append(dir).append(" · ").append(otype);
+                                sb.append("\n交易置信度：").append(dec.optInt("trade_confidence", 0))
+                                        .append(" · 诊断置信度：").append(dec.optInt("diagnosis_confidence", 0));
+                                sb.append("\n入场：").append(price(dec, "entry_price"))
+                                        .append("　止损：").append(price(dec, "stop_loss_price"));
+                                sb.append("\nTP1：").append(price(dec, "take_profit_price"))
+                                        .append("　TP2：").append(price(dec, "take_profit_price_2"));
+                                String reason = field(dec, "reasoning", "");
+                                if (!reason.isEmpty()) {
+                                    if (reason.length() > 320) reason = reason.substring(0, 320) + "…";
+                                    sb.append("\n理由：").append(reason);
+                                }
+                                orderBtn.setVisibility(tradable ? View.VISIBLE : View.GONE);
+                            } else {
+                                sb.append(decWrap == null ? result.toString() : decWrap.toString());
+                                orderBtn.setVisibility(View.GONE);
+                            }
                             resultView.setTextColor(Ui.TEXT);
-                            resultView.setText(txt);
+                            resultView.setText(sb.toString());
                         }
                     } else if ("error".equals(st)) {
                         submitBtn.setEnabled(true);
@@ -417,12 +475,12 @@ public class ToolPages {
                     } else {
                         status.setTextColor(Ui.MUTED);
                         status.setText(stage + "（" + st + "）…");
-                        if (attempt < 240) pollJob(a, jobId, status, resultView, submitBtn, attempt + 1);
+                        if (attempt < 240) pollJob(a, jobId, status, resultView, submitBtn, orderBtn, lastDecision, lastMarket, attempt + 1);
                     }
                 }
                 @Override public void onError(String error) {
                     if (attempt < 60) {
-                        pollJob(a, jobId, status, resultView, submitBtn, attempt + 1);
+                        pollJob(a, jobId, status, resultView, submitBtn, orderBtn, lastDecision, lastMarket, attempt + 1);
                     } else {
                         submitBtn.setEnabled(true);
                         status.setTextColor(Ui.RED);

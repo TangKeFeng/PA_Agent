@@ -144,6 +144,49 @@ public class ConfigPages {
                 risk.addView(save);
                 c.addView(risk);
 
+                JSONObject gen = data.optJSONObject("general");
+                if (gen == null) gen = new JSONObject();
+                JSONArray srcArr = data.optJSONArray("market_sources");
+                final List<String> srcKinds = new ArrayList<>();
+                final List<String> srcLabels = new ArrayList<>();
+                if (srcArr != null) for (int i = 0; i < srcArr.length(); i++) {
+                    JSONObject s = srcArr.optJSONObject(i);
+                    if (s == null) continue;
+                    srcKinds.add(s.optString("kind", "binance_futures"));
+                    srcLabels.add(s.optString("label", s.optString("kind", "")));
+                }
+                if (srcKinds.isEmpty()) {
+                    srcKinds.add("binance_futures");
+                    srcLabels.add("币安合约（直连）");
+                }
+                LinearLayout mkt = Ui.card(a);
+                mkt.addView(Ui.section(a, "行情数据源 / 默认品种"));
+                Spinner srcSpin = Ui.spinner(a, srcLabels);
+                String curSrc = gen.optString("last_data_source", "binance_futures");
+                for (int i = 0; i < srcKinds.size(); i++) if (srcKinds.get(i).equals(curSrc)) srcSpin.setSelection(i);
+                mkt.addView(srcSpin);
+                EditText defSym = Ui.input(a, "默认品种（如 BTCUSDT / XAUUSD）", gen.optString("last_symbol", "BTCUSDT"));
+                mkt.addView(defSym);
+                final List<String> tfs = Arrays.asList("1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d");
+                Spinner defTf = Ui.spinner(a, tfs);
+                String curTf = gen.optString("last_timeframe", "15m");
+                for (int i = 0; i < tfs.size(); i++) if (tfs.get(i).equals(curTf)) defTf.setSelection(i);
+                mkt.addView(defTf);
+                Button saveMkt = Ui.btn(a, "保存行情默认设置", 0);
+                saveMkt.setOnClickListener(v -> {
+                    JSONObject body = new JSONObject();
+                    try {
+                        int idx = srcSpin.getSelectedItemPosition();
+                        body.put("last_data_source", srcKinds.get(Math.max(0, idx)));
+                        body.put("last_symbol", ConfigPages.str(defSym));
+                        body.put("last_timeframe", String.valueOf(defTf.getSelectedItem()));
+                    } catch (Exception ignored) {
+                    }
+                    a.apiPost("/api/settings/general", body, Pages.actionCb(a, "行情默认设置已保存", null));
+                });
+                mkt.addView(saveMkt);
+                c.addView(mkt);
+
                 LinearLayout tools = Ui.card(a);
                 tools.addView(Ui.section(a, "预检 / 环境切换"));
                 final TextView out = Ui.text(a, "", 11, Ui.MUTED, false);
@@ -166,6 +209,22 @@ public class ConfigPages {
                 r2.addView(toPaper, Ui.weightParams(1f, 0));
                 r2.addView(toLive, Ui.weightParams(1f, 0));
                 tools.addView(r2, r2lp);
+                LinearLayout r3 = Ui.h(a);
+                Button resetPaper = Ui.btn(a, "重置模拟盘", 0);
+                resetPaper.setOnClickListener(v -> a.confirm("确认重置模拟盘", "将清空模拟盘持仓/挂单/记录并重置为初始资金，确定吗？", () -> {
+                    JSONObject b = new JSONObject();
+                    Pages.postAction(a, "/api/paper/reset", b, "模拟盘已重置", null);
+                }));
+                Button emergency = Ui.btn(a, "紧急平仓", 2);
+                emergency.setOnClickListener(v -> a.confirm("确认紧急平仓", "将撤销白名单品种全部挂单并市价平掉所有持仓，确定吗？", () -> {
+                    JSONObject b = new JSONObject();
+                    Pages.postAction(a, "/api/emergency_close", b, "已执行", null);
+                }));
+                LinearLayout.LayoutParams r3lp = Ui.matchParams(a, 6);
+                r3lp.topMargin = Ui.dp(a, 4);
+                r3.addView(resetPaper, Ui.weightParams(1f, 0));
+                r3.addView(emergency, Ui.weightParams(1f, 0));
+                tools.addView(r3, r3lp);
                 Button stop = Ui.btn(a, "停止 Self-Evolving 服务", 0);
                 stop.setOnClickListener(v -> a.confirm("停止 Self-Evolving", "将停止 127.0.0.1:8777 服务，确定吗？", () -> {
                     JSONObject b = new JSONObject();
@@ -293,16 +352,48 @@ public class ConfigPages {
                 if (totals == null) totals = new JSONObject();
                 LinearLayout main = Ui.card(a);
                 main.addView(Ui.section(a, "汇总 · " + rep.optString("generated_at", "")));
+                double netProfit = Pages.dbl(rep, "net_profit_usdt", Pages.dbl(totals, "trade_pnl", 0));
                 String[][] cells = {
+                        {"扣成本净利", Pages.fmtSigned(netProfit)},
                         {"交易盈亏", Pages.fmtSigned(Pages.dbl(totals, "trade_pnl", 0))},
                         {"已实现", Pages.fmtSigned(Pages.dbl(totals, "realized", 0))},
                         {"浮动盈亏", Pages.fmtSigned(Pages.dbl(totals, "unrealized", 0))},
                         {"胜率", totals.has("win_rate") ? String.format(Locale.US, "%.1f%%", Pages.dbl(totals, "win_rate", 0)) : "—"},
+                        {"盈亏比", totals.has("profit_factor") ? String.format(Locale.US, "%.2f", Pages.dbl(totals, "profit_factor", 0)) : "—"},
                 };
-                int[] tones = {Pages.tone(Pages.dbl(totals, "trade_pnl", 0)), Pages.tone(Pages.dbl(totals, "realized", 0)), Pages.tone(Pages.dbl(totals, "unrealized", 0)), null == null ? 0 : 0};
-                // tone array requires Integer; use gridFields with null for win rate
-                Pages.gridFields(a, main, cells, new int[]{tones[0], tones[1], tones[2]});
+                Pages.gridFields(a, main, cells, new int[]{Pages.tone(netProfit), Pages.tone(Pages.dbl(totals, "trade_pnl", 0)), Pages.tone(Pages.dbl(totals, "realized", 0)), Pages.tone(Pages.dbl(totals, "unrealized", 0))});
                 c.addView(main);
+
+                // 资金曲线
+                LinearLayout curveCard = Ui.card(a);
+                curveCard.addView(Ui.section(a, "资金曲线（累计已实现）"));
+                JSONArray curve = rep.optJSONArray("curve");
+                List<Float> curveVals = new ArrayList<>();
+                if (curve != null) for (int i = 0; i < curve.length(); i++) {
+                    JSONObject pt = curve.optJSONObject(i);
+                    if (pt != null) curveVals.add((float) pt.optDouble("cum", 0));
+                }
+                ChartViews.LineChart lineChart = new ChartViews.LineChart(a, curveVals);
+                LinearLayout.LayoutParams lineLp = new LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(a, 150));
+                curveCard.addView(lineChart, lineLp);
+                c.addView(curveCard);
+
+                // 每日盈亏
+                LinearLayout dailyCard = Ui.card(a);
+                dailyCard.addView(Ui.section(a, "每日盈亏"));
+                JSONArray daily = rep.optJSONArray("daily");
+                List<Float> dailyVals = new ArrayList<>();
+                List<String> dailyLabels = new ArrayList<>();
+                if (daily != null) for (int i = 0; i < daily.length(); i++) {
+                    JSONObject d = daily.optJSONObject(i);
+                    if (d == null) continue;
+                    dailyVals.add((float) d.optDouble("pnl", 0));
+                    dailyLabels.add(d.optString("day", ""));
+                }
+                ChartViews.BarChart barChart = new ChartViews.BarChart(a, dailyVals, dailyLabels);
+                LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(a, 120));
+                dailyCard.addView(barChart, barLp);
+                c.addView(dailyCard);
 
                 LinearLayout perCard = Ui.card(a);
                 perCard.addView(Ui.section(a, "分币种盈亏"));

@@ -53,7 +53,13 @@ public class Pages {
     public static ApiClient.Callback actionCb(MainActivity a, String okFallback, Runnable after) {
         return new ApiClient.Callback() {
             @Override public void onSuccess(JSONObject data) {
-                String msg = data.optString("message", okFallback);
+                boolean ok = data.optBoolean("ok", true);
+                String msg = data.optString("message", data.optString("error", okFallback));
+                if (!ok) {
+                    new AlertDialog.Builder(a).setTitle("操作失败").setMessage(msg)
+                            .setPositiveButton("知道了", null).show();
+                    return;
+                }
                 a.toast(msg);
                 if (after != null) after.run();
             }

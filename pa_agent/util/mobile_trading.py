@@ -446,13 +446,87 @@ def modify_trade(body: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "message": msg}
 
 
+def reset_paper(initial_balance: Any = None) -> dict[str, Any]:
+    from pa_agent.trading import paper_broker
+
+    cfg = _cfg()
+    if not bool(getattr(cfg, "paper_mode", False)):
+        raise ValueError("当前不是模拟盘模式，不能重置模拟盘")
+    try:
+        init = float(initial_balance) if initial_balance not in (None, "") else float(getattr(cfg, "paper_initial_balance", 10000.0) or 10000.0)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("初始资金格式不正确") from exc
+    if init < 100:
+        raise ValueError("模拟盘初始资金不能小于 100")
+    msg = paper_broker.reset_paper_account(init)
+    return {"ok": True, "message": msg}
+
+
+def execute_plan_from_analysis(body: dict[str, Any]) -> dict[str, Any]:
+    from pa_agent.trading import auto_trade
+
+    cfg = _cfg()
+    decision = body.get("decision")
+    if not isinstance(decision, dict):
+        raise ValueError("缺少分析决策对象 decision")
+    symbol = str(body.get("symbol") or "")
+    timeframe = str(body.get("timeframe") or "")
+    try:
+        plan = auto_trade.prepare_trade_plan(decision, symbol, timeframe, cfg)
+    except auto_trade.TradeBlocked as exc:
+        raise ValueError(str(exc)) from exc
+    result = auto_trade.execute_trade(plan, cfg)
+    out = {
+        "ok": bool(result.get("ok")),
+        "message": str(result.get("message") or ""),
+        "trade_id": plan.trade_id,
+        "plan": {
+            "symbol": plan.symbol,
+            "direction": plan.direction,
+            "order_type": plan.order_type,
+            "quantity": plan.quantity_str,
+            "entry": plan.entry_price_str,
+            "stop_loss": plan.stop_loss_str,
+            "tp1": plan.tp1_price_str,
+            "tp2": plan.tp2_price_str,
+            "leverage": plan.leverage,
+        },
+    }
+    if result.get("order") is not None:
+        out["order"] = result.get("order")
+    return out
+
+
 def pnl_payload() -> dict[str, Any]:
-    from pa_agent.util import pnl_stats
+    from pa_agent.util import pnl_stats, token_stats
 
     cfg = _cfg()
     try:
         if bool(getattr(cfg, "paper_mode", False)):
-            return pnl_stats.build_pnl_report()
-        return pnl_stats.build_live_pnl_report(cfg)
+            rep = pnl_stats.build_pnl_report()
+        else:
+            rep = pnl_stats.build_live_pnl_report(cfg)
+        if isinstance(rep, dict):
+            totals = rep.get("totals")
+            if not isinstance(totals, dict):
+                totals = {}
+                rep["totals"] = totals
+            trade_pnl = float(totals.get("trade_pnl", 0.0) or 0.0)
+            try:
+                cost = token_stats.cost_summary()
+            except Exception:  # noqa: BLE001
+                cost = {}
+            total_cost_usdt = float(cost.get("total_cost_usdt", 0.0) or 0.0)
+            rep["cost"] = {
+                "total_cost_cny": round(float(cost.get("total_cost_cny", 0.0) or 0.0), 2),
+                "total_cost_usdt": round(total_cost_usdt, 2),
+                "pa_cost_cny": round(float(cost.get("pa_cost_cny", 0.0) or 0.0), 2),
+                "se_cost_cny": round(float(cost.get("se_cost_cny", 0.0) or 0.0), 2),
+                "usdcny_rate": cost.get("usdcny_rate", 7.2),
+            }
+            rep["net_profit_usdt"] = round(trade_pnl - total_cost_usdt, 2)
+            principal = float(getattr(cfg, "principal_usdt", 0.0) or 0.0)
+            rep["return_pct"] = round(rep["net_profit_usdt"] / principal * 100.0, 2) if principal > 0 else None
+        return rep
     except Exception as exc:  # noqa: BLE001
         return {"available": False, "error": str(exc), "totals": {}, "per_symbol": [], "daily": [], "curve": [], "events": []}
