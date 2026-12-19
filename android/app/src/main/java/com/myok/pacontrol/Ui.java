@@ -147,7 +147,7 @@ public class Ui {
         int p = dp(ctx, 7);
         box.setPadding(p, p, p, p);
         box.addView(label(ctx, label));
-        TextView tv = text(ctx, value, 13, valueColor == null ? TEXT : valueColor, true);
+        TextView tv = text(ctx, value, 13, (valueColor == null || valueColor == 0) ? TEXT : valueColor, true);
         tv.setPadding(0, dp(ctx, 2), 0, 0);
         box.addView(tv);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
