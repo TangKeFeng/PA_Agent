@@ -81,12 +81,16 @@ public class ConfigPages {
                 EditText key = Ui.input(a, t.optBoolean("api_key_configured", false) ? "API Key（已配置，留空不改）" : "API Key（未配置）", "");
                 EditText secret = Ui.input(a, t.optBoolean("api_key_configured", false) ? "API Secret（已配置，留空不改）" : "API Secret（未配置）", "");
                 secret.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                form.addView(Ui.label(a, "实盘 API Key"));
                 form.addView(key);
+                form.addView(Ui.label(a, "实盘 API Secret"));
                 form.addView(secret);
-                EditText tkey = Ui.input(a, t.optBoolean("testnet_key_configured", false) ? "测试网 API Key（已配置，留空不改）" : "测试网 API Key（可选）", "");
-                EditText tsecret = Ui.input(a, t.optBoolean("testnet_key_configured", false) ? "测试网 API Secret（已配置，留空不改）" : "测试网 API Secret（可选）", "");
+                EditText tkey = Ui.input(a, t.optBoolean("testnet_key_configured", false) ? "已配置，留空不改" : "测试网 API Key（可选）", "");
+                EditText tsecret = Ui.input(a, t.optBoolean("testnet_key_configured", false) ? "已配置，留空不改" : "测试网 API Secret（可选）", "");
                 tsecret.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                form.addView(Ui.label(a, "测试网 API Key"));
                 form.addView(tkey);
+                form.addView(Ui.label(a, "测试网 API Secret"));
                 form.addView(tsecret);
                 c.addView(form);
 
@@ -100,13 +104,21 @@ public class ConfigPages {
                 EditText dailyLoss = Ui.numberInput(a, "日亏熔断 %", String.valueOf(t.optDouble("daily_loss_limit_pct", 2)));
                 EditText minConf = Ui.numberInput(a, "最低置信度", String.valueOf(t.optInt("min_confidence", 60)));
                 EditText maxDev = Ui.numberInput(a, "挂单最大偏离 %", String.valueOf(t.optDouble("max_price_deviation_pct", 3)));
+                risk.addView(Ui.label(a, "投入本金（USDT，仅看板展示）"));
                 risk.addView(principal);
+                risk.addView(Ui.label(a, "模拟盘初始资金（USDT）"));
                 risk.addView(paperBal);
+                risk.addView(Ui.label(a, "单笔风险比例（占可用权益 %）"));
                 risk.addView(riskPct);
+                risk.addView(Ui.label(a, "杠杆（x）"));
                 risk.addView(lev);
+                risk.addView(Ui.label(a, "最大同时持仓数"));
                 risk.addView(maxPos);
+                risk.addView(Ui.label(a, "日亏损熔断（占权益 %）"));
                 risk.addView(dailyLoss);
+                risk.addView(Ui.label(a, "最低交易置信度（0-100）"));
                 risk.addView(minConf);
+                risk.addView(Ui.label(a, "挂单价最大偏离现价（%）"));
                 risk.addView(maxDev);
                 risk.addView(Ui.label(a, "品种白名单（逗号分隔）"));
                 EditText symbols = Ui.input(a, "BTCUSDT,ETHUSDT", t.optString("symbols", ""));
@@ -161,16 +173,19 @@ public class ConfigPages {
                 }
                 LinearLayout mkt = Ui.card(a);
                 mkt.addView(Ui.section(a, "行情数据源 / 默认品种"));
+                mkt.addView(Ui.label(a, "行情数据源"));
                 Spinner srcSpin = Ui.spinner(a, srcLabels);
                 String curSrc = gen.optString("last_data_source", "binance_futures");
                 for (int i = 0; i < srcKinds.size(); i++) if (srcKinds.get(i).equals(curSrc)) srcSpin.setSelection(i);
                 mkt.addView(srcSpin);
-                EditText defSym = Ui.input(a, "默认品种（如 BTCUSDT / XAUUSD）", gen.optString("last_symbol", "BTCUSDT"));
+                EditText defSym = Ui.input(a, "如 BTCUSDT / XAUUSD", gen.optString("last_symbol", "BTCUSDT"));
+                mkt.addView(Ui.label(a, "默认品种"));
                 mkt.addView(defSym);
                 final List<String> tfs = Arrays.asList("1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d");
                 Spinner defTf = Ui.spinner(a, tfs);
                 String curTf = gen.optString("last_timeframe", "15m");
                 for (int i = 0; i < tfs.size(); i++) if (tfs.get(i).equals(curTf)) defTf.setSelection(i);
+                mkt.addView(Ui.label(a, "默认周期"));
                 mkt.addView(defTf);
                 Button saveMkt = Ui.btn(a, "保存行情默认设置", 0);
                 saveMkt.setOnClickListener(v -> {
@@ -300,9 +315,13 @@ public class ConfigPages {
                 key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
                 EditText glm = Ui.input(a, p.optBoolean("has_backup_glm_key", false) ? "GLM 备用 Key（" + p.optString("backup_glm_key_mask", "") + "，留空不改）" : "GLM 备用 Key（可选）", "");
                 glm.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                card.addView(Ui.label(a, "Base URL"));
                 card.addView(base);
+                card.addView(Ui.label(a, "模型 model"));
                 card.addView(model);
+                card.addView(Ui.label(a, "API Key"));
                 card.addView(key);
+                card.addView(Ui.label(a, "GLM 备用 Key（可选）"));
                 card.addView(glm);
                 Switch thinking = Ui.switchView(a, "启用 Thinking", p.optBoolean("thinking", true));
                 card.addView(thinking);
@@ -311,7 +330,8 @@ public class ConfigPages {
                 String curEffort = p.optString("reasoning_effort", "low");
                 for (int i = 0; i < 4; i++) if (effort.getItemAtPosition(i).equals(curEffort)) effort.setSelection(i);
                 card.addView(effort);
-                EditText ctx = Ui.numberInput(a, "上下文窗口", String.valueOf(p.optInt("context_window", 128000)));
+                EditText ctx = Ui.numberInput(a, "上下文窗口 tokens", String.valueOf(p.optInt("context_window", 128000)));
+                card.addView(Ui.label(a, "上下文窗口（tokens）"));
                 card.addView(ctx);
                 Button save = Ui.btn(a, "保存模型配置", 1);
                 save.setOnClickListener(v -> {

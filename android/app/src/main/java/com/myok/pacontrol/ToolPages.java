@@ -37,9 +37,13 @@ public class ToolPages {
                 EditText incBars = Ui.numberInput(a, "增量分析最大新增K线", String.valueOf(g.optInt("incremental_max_new_bars", 10)));
                 EditText refresh = Ui.numberInput(a, "刷新间隔 ms", String.valueOf(g.optInt("refresh_interval_ms", 1000)));
                 EditText confThreshold = Ui.numberInput(a, "下单置信度门槛", String.valueOf(g.optInt("decision_confidence_threshold", 0)));
+                card.addView(Ui.label(a, "分析使用 K 线数量（根）"));
                 card.addView(barCount);
+                card.addView(Ui.label(a, "增量分析最大新增 K 线（根）"));
                 card.addView(incBars);
+                card.addView(Ui.label(a, "行情刷新间隔（毫秒）"));
                 card.addView(refresh);
+                card.addView(Ui.label(a, "下单置信度门槛（0=关闭）"));
                 card.addView(confThreshold);
                 card.addView(Ui.label(a, "交易倾向"));
                 final List<String> stances = Arrays.asList("conservative", "balanced", "aggressive", "extreme_aggressive");
@@ -92,9 +96,13 @@ public class ToolPages {
                 appSecret.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
                 fcard.addView(fEnabled);
                 fcard.addView(fOrderOnly);
+                fcard.addView(Ui.label(a, "Webhook URL"));
                 fcard.addView(webhook);
+                fcard.addView(Ui.label(a, "签名密钥 Secret（可选）"));
                 fcard.addView(secret);
+                fcard.addView(Ui.label(a, "App ID（可选）"));
                 fcard.addView(appId);
+                fcard.addView(Ui.label(a, "App Secret（可选）"));
                 fcard.addView(appSecret);
                 Button fsave = Ui.btn(a, "保存通知设置", 1);
                 fsave.setOnClickListener(v -> {
@@ -134,10 +142,15 @@ public class ToolPages {
                 EditText seqFont = Ui.numberInput(a, "图表K线序号字号 pt", String.valueOf(g.optInt("chart_seq_label_font_pt", 11)));
                 EditText playSec = Ui.numberInput(a, "决策树播放时长 秒", String.valueOf(g.optInt("decision_flow_play_seconds", 50)));
                 EditText zoom = Ui.numberInput(a, "决策树默认缩放 %", String.valueOf(g.optInt("decision_flow_default_zoom_pct", 600)));
+                card.addView(Ui.label(a, "上下文警告阈值（%）"));
                 card.addView(warn);
+                card.addView(Ui.label(a, "实时窗口字号（pt）"));
                 card.addView(streamFont);
+                card.addView(Ui.label(a, "图表 K 线序号字号（pt）"));
                 card.addView(seqFont);
+                card.addView(Ui.label(a, "决策树播放时长（秒）"));
                 card.addView(playSec);
+                card.addView(Ui.label(a, "决策树默认缩放（%）"));
                 card.addView(zoom);
                 Switch autoPlay = Ui.switchView(a, "决策树自动播放", g.optBoolean("decision_flow_auto_play", true));
                 Switch autoResume = Ui.switchView(a, "分析完成后自动恢复实时更新", g.optBoolean("auto_resume_chart_after_analysis", false));
@@ -209,6 +222,7 @@ public class ToolPages {
         selRow.addView(tfBox, Ui.weightParams(1f, 0));
         fetchCard.addView(selRow);
         EditText bars = Ui.numberInput(a, "K线数量", "100");
+        fetchCard.addView(Ui.label(a, "K线数量（根）"));
         fetchCard.addView(bars);
         Button fetchBtn = Ui.btn(a, "获取数据", 1);
         fetchCard.addView(fetchBtn);

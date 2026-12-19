@@ -244,8 +244,11 @@ public class Pages {
         EditText qty = Ui.numberInput(a, "数量", "0.001");
         EditText price = Ui.numberInput(a, "价格（限价/突破单填写）", "");
         EditText lev = Ui.numberInput(a, "杠杆（可选，默认沿用配置）", "");
+        form.addView(Ui.label(a, "数量"));
         form.addView(qty);
+        form.addView(Ui.label(a, "价格（限价/突破单必填）"));
         form.addView(price);
+        form.addView(Ui.label(a, "杠杆（可选，留空沿用配置）"));
         form.addView(lev);
         Button submit = Ui.btn(a, "提交手动开仓（需确认）", 1);
         submit.setOnClickListener(v -> {
