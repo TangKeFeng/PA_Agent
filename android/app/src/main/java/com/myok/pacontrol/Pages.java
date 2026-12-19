@@ -1,0 +1,473 @@
+package com.myok.pacontrol;
+
+import android.app.AlertDialog;
+import android.graphics.Typeface;
+import android.view.Gravity;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.Spinner;
+import android.widget.TextView;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+public class Pages {
+    public static double dbl(JSONObject o, String key, double def) {
+        if (o == null) return def;
+        Object v = o.opt(key);
+        if (v instanceof Number) return ((Number) v).doubleValue();
+        try {
+            return Double.parseDouble(String.valueOf(v));
+        } catch (Exception e) {
+            return def;
+        }
+    }
+
+    public static String fmtSigned(double v) {
+        return (v >= 0 ? "+" : "") + String.format(Locale.US, "%.2f", v);
+    }
+
+    public static String money(double v) {
+        return String.format(Locale.US, "%.2f", v);
+    }
+
+    public static String shortSym(String s) {
+        if (s == null) return "";
+        return s.replace("USDT", "");
+    }
+
+    public static int tone(double v) {
+        return v >= 0 ? Ui.GREEN : Ui.RED;
+    }
+
+    public static void toastCb(MainActivity a, Runnable after) {
+        return;
+    }
+
+    public static ApiClient.Callback actionCb(MainActivity a, String okFallback, Runnable after) {
+        return new ApiClient.Callback() {
+            @Override public void onSuccess(JSONObject data) {
+                String msg = data.optString("message", okFallback);
+                a.toast(msg);
+                if (after != null) after.run();
+            }
+            @Override public void onError(String error) {
+                new AlertDialog.Builder(a).setTitle("操作失败").setMessage(error)
+                        .setPositiveButton("知道了", null).show();
+            }
+        };
+    }
+
+    public static void postAction(MainActivity a, String path, JSONObject body, String okFallback, Runnable after) {
+        try {
+            body.put("confirm", true);
+        } catch (Exception ignored) {
+        }
+        a.apiPost(path, body, actionCb(a, okFallback, after));
+    }
+
+    public static void gridFields(MainActivity a, LinearLayout parent, String[][] items, int[] tones) {
+        for (int i = 0; i < items.length; i += 2) {
+            LinearLayout row = Ui.h(a);
+            LinearLayout f1 = Ui.field(a, items[i][0], items[i][1], tones != null && i < tones.length ? tones[i] : null);
+            row.addView(f1);
+            if (i + 1 < items.length) {
+                LinearLayout f2 = Ui.field(a, items[i + 1][0], items[i + 1][1], tones != null && i + 1 < tones.length ? tones[i + 1] : null);
+                row.addView(f2);
+            } else {
+                LinearLayout pad = Ui.v(a);
+                pad.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+                row.addView(pad);
+            }
+            parent.addView(row);
+        }
+    }
+
+    public static void showHome(MainActivity a, LinearLayout c, JSONObject data) {
+        JSONObject acc = data.optJSONObject("account");
+        if (acc == null) acc = new JSONObject();
+        String mode = data.optString("mode", "模拟盘");
+        LinearLayout head = Ui.h(a);
+        head.addView(Ui.text(a, mode, 12, Ui.GREEN, true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView ts = Ui.text(a, data.optString("ts", ""), 10, Ui.DIM, false);
+        head.addView(ts);
+        c.addView(head);
+
+        LinearLayout main = Ui.card(a);
+        main.addView(Ui.label(a, "总权益 (USDT)"));
+        main.addView(Ui.text(a, money(dbl(acc, "equity", 0)), 26, Ui.TEXT, true));
+        double pnl = dbl(acc, "trade_pnl", 0);
+        double ret = dbl(data, "return_pct", 0);
+        main.addView(Ui.text(a, "交易盈亏 " + fmtSigned(pnl) + "　收益率 " + fmtSigned(ret) + "%", 11, tone(pnl), true));
+        c.addView(main);
+
+        int[] tones = {tone(dbl(acc, "unrealized", 0)), tone(dbl(data, "net_profit_usdt", 0))};
+        gridFields(a, c,
+                new String[][]{
+                        {"浮动盈亏", fmtSigned(dbl(acc, "unrealized", 0))},
+                        {"AI成本→净利", fmtSigned(dbl(data, "net_profit_usdt", 0)) + " U"},
+                        {"余额 / 可用", money(dbl(acc, "balance", 0)) + " / " + money(dbl(acc, "available", 0))},
+                        {"已实现", fmtSigned(dbl(acc, "realized", 0))},
+                }, tones);
+
+        LinearLayout posCard = Ui.card(a);
+        JSONArray positions = data.optJSONArray("positions");
+        int pn = positions == null ? 0 : positions.length();
+        posCard.addView(Ui.section(a, "当前持仓 · " + pn));
+        if (pn == 0) posCard.addView(Ui.text(a, "暂无持仓", 12, Ui.MUTED, false));
+        for (int i = 0; i < pn; i++) {
+            JSONObject p = positions.optJSONObject(i);
+            if (p == null) continue;
+            String sym = p.optString("symbol", "");
+            double upnl = dbl(p, "upnl", 0);
+            LinearLayout row = Ui.h(a);
+            LinearLayout left = Ui.v(a);
+            LinearLayout nameRow = Ui.h(a);
+            nameRow.addView(Ui.text(a, sym, 13, Ui.TEXT, true));
+            TextView side = Ui.text(a, " " + p.optString("side", "") + " " + p.optInt("leverage", 0) + "x ", 10, Ui.GREEN, true);
+            side.setBackground(Ui.bg(Ui.CARD2, 4, 0));
+            side.setPadding(Ui.dp(a, 4), Ui.dp(a, 1), Ui.dp(a, 4), Ui.dp(a, 1));
+            nameRow.addView(side);
+            left.addView(nameRow);
+            left.addView(Ui.text(a, "数量 " + p.optDouble("qty", 0) + " · 开 " + p.optDouble("entry", 0) + " → 标 " + p.optDouble("mark", 0), 10, Ui.MUTED, false));
+            row.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            row.addView(Ui.text(a, fmtSigned(upnl), 13, tone(upnl), true));
+            Button close = Ui.btn(a, "平仓", 2);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            blp.leftMargin = Ui.dp(a, 6);
+            close.setOnClickListener(v -> a.confirm("确认平仓", "将撤销 " + sym + " 全部挂单并以市价平掉该持仓，确定吗？", () -> {
+                JSONObject body = new JSONObject();
+                try {
+                    body.put("symbol", sym);
+                } catch (Exception ignored) {
+                }
+                postAction(a, "/api/position/close", body, "已提交平仓", () -> a.refreshTab(false));
+            }));
+            row.addView(close, blp);
+            posCard.addView(row);
+        }
+        c.addView(posCard);
+
+        LinearLayout ordCard = Ui.card(a);
+        JSONArray orders = data.optJSONArray("orders");
+        int on = orders == null ? 0 : orders.length();
+        ordCard.addView(Ui.section(a, "当前挂单 · " + on));
+        if (on == 0) ordCard.addView(Ui.text(a, "暂无挂单", 12, Ui.MUTED, false));
+        for (int i = 0; i < on; i++) {
+            JSONObject o = orders.optJSONObject(i);
+            if (o == null) continue;
+            String sym = o.optString("symbol", "");
+            long oid = o.optLong("order_id", 0);
+            LinearLayout row = Ui.h(a);
+            TextView tv = Ui.text(a, sym + "  " + o.optString("type", "") + " " + o.optString("side", "") + " " + o.optString("price", "") + " × " + o.optString("qty", "") + (o.optBoolean("reduce") ? " [保护]" : ""), 11, Ui.TEXT, false);
+            row.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            if (oid > 0) {
+                Button cancel = Ui.btn(a, "撤单", 0);
+                cancel.setOnClickListener(v -> a.confirm("确认撤单", "确定撤销 " + sym + " 委托 #" + oid + " 吗？", () -> {
+                    JSONObject body = new JSONObject();
+                    try {
+                        body.put("symbol", sym);
+                        body.put("order_id", oid);
+                    } catch (Exception ignored) {
+                    }
+                    postAction(a, "/api/order/cancel", body, "已撤单", () -> a.refreshTab(false));
+                }));
+                row.addView(cancel);
+            }
+            ordCard.addView(row);
+        }
+        c.addView(ordCard);
+    }
+
+    public static void showTrade(MainActivity a, LinearLayout c, JSONObject data) {
+        JSONObject trading = data.optJSONObject("trading");
+        if (trading == null) trading = new JSONObject();
+        List<String> symbols = new ArrayList<>();
+        for (String s : trading.optString("symbols", "BTCUSDT,ETHUSDT").split(",")) {
+            if (!s.trim().isEmpty()) symbols.add(s.trim().toUpperCase());
+        }
+        if (symbols.isEmpty()) symbols.add("BTCUSDT");
+
+        LinearLayout form = Ui.card(a);
+        form.addView(Ui.section(a, "手动开仓"));
+        form.addView(Ui.label(a, "品种（白名单）"));
+        Spinner symSpin = Ui.spinner(a, symbols);
+        form.addView(symSpin);
+        final String[] direction = {"做多"};
+        final String[] orderType = {"市价单"};
+        LinearLayout dirRow = Ui.h(a);
+        Button longBtn = Ui.btn(a, "做多", 1);
+        Button shortBtn = Ui.btn(a, "做空", 0);
+        longBtn.setOnClickListener(v -> { direction[0] = "做多"; longBtn.setBackground(Ui.bg(Ui.BLUE, 7, 0)); longBtn.setTextColor(0xFFFFFFFF); shortBtn.setBackground(Ui.bg(Ui.CARD2, 7, Ui.LINE)); shortBtn.setTextColor(Ui.TEXT); });
+        shortBtn.setOnClickListener(v -> { direction[0] = "做空"; shortBtn.setBackground(Ui.bg(Ui.BLUE, 7, 0)); shortBtn.setTextColor(0xFFFFFFFF); longBtn.setBackground(Ui.bg(Ui.CARD2, 7, Ui.LINE)); longBtn.setTextColor(Ui.TEXT); });
+        LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        half.rightMargin = Ui.dp(a, 4);
+        dirRow.addView(longBtn, half);
+        dirRow.addView(shortBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        form.addView(dirRow);
+
+        LinearLayout typeRow = Ui.h(a);
+        Button marketBtn = Ui.btn(a, "市价单", 1);
+        Button limitBtn = Ui.btn(a, "限价单", 0);
+        Button stopBtn = Ui.btn(a, "突破单", 0);
+        ViewGroup.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        marketBtn.setLayoutParams(tlp);
+        limitBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        stopBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Runnable styleTypes = () -> {
+            for (Button b : new Button[]{marketBtn, limitBtn, stopBtn}) {
+                boolean on = b.getText().toString().equals(orderType[0]);
+                b.setBackground(Ui.bg(on ? Ui.BLUE : Ui.CARD2, 7, on ? 0 : Ui.LINE));
+                b.setTextColor(on ? 0xFFFFFFFF : Ui.TEXT);
+            }
+        };
+        marketBtn.setOnClickListener(v -> { orderType[0] = "市价单"; styleTypes.run(); });
+        limitBtn.setOnClickListener(v -> { orderType[0] = "限价单"; styleTypes.run(); });
+        stopBtn.setOnClickListener(v -> { orderType[0] = "突破单"; styleTypes.run(); });
+        LinearLayout.LayoutParams trow = Ui.matchParams(a, 6);
+        trow.topMargin = Ui.dp(a, 6);
+        form.addView(typeRow, trow);
+        styleTypes.run();
+
+        EditText qty = Ui.numberInput(a, "数量", "0.001");
+        EditText price = Ui.numberInput(a, "价格（限价/突破单填写）", "");
+        EditText lev = Ui.numberInput(a, "杠杆（可选，默认沿用配置）", "");
+        form.addView(qty);
+        form.addView(price);
+        form.addView(lev);
+        Button submit = Ui.btn(a, "提交手动开仓（需确认）", 1);
+        submit.setOnClickListener(v -> {
+            String sym = String.valueOf(symSpin.getSelectedItem());
+            String q = qty.getText().toString().trim();
+            String p = price.getText().toString().trim();
+            if (q.isEmpty()) { a.toast("请填写数量"); return; }
+            if (!"市价单".equals(orderType[0]) && p.isEmpty()) { a.toast("请填写价格"); return; }
+            JSONObject body = new JSONObject();
+            try {
+                body.put("symbol", sym);
+                body.put("direction", direction[0]);
+                body.put("order_type", orderType[0]);
+                body.put("quantity", Double.parseDouble(q));
+                if (!p.isEmpty()) body.put("price", Double.parseDouble(p));
+                if (!lev.getText().toString().trim().isEmpty()) body.put("leverage", Integer.parseInt(lev.getText().toString().trim()));
+            } catch (Exception e) {
+                a.toast("数量/价格格式不正确");
+                return;
+            }
+            String desc = sym + " · " + direction[0] + " · " + orderType[0] + " · 数量 " + q + (!p.isEmpty() ? " · 价格 " + p : "");
+            a.confirm("确认手动下单", desc + "\n\n确定发送委托吗？", () -> postAction(a, "/api/order/manual", body, "委托已提交", () -> a.refreshTab(false)));
+        });
+        form.addView(submit);
+        c.addView(form);
+
+        LinearLayout tradesCard = Ui.card(a);
+        JSONArray trades = data.optJSONArray("trades");
+        int count = 0;
+        if (trades != null) {
+            for (int i = 0; i < trades.length(); i++) {
+                JSONObject t = trades.optJSONObject(i);
+                if (t == null) continue;
+                String status = t.optString("status", "");
+                if (!"open".equals(status) && !"entry_pending".equals(status) && !"entry_submitting".equals(status)) continue;
+                count++;
+                String sym = t.optString("symbol", "");
+                String tid = t.optString("trade_id", "");
+                LinearLayout row = Ui.v(a);
+                row.setPadding(0, Ui.dp(a, 5), 0, Ui.dp(a, 5));
+                LinearLayout top = Ui.h(a);
+                top.addView(Ui.text(a, sym + " " + t.optString("direction", "") + " · " + status, 12, Ui.TEXT, true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                Button edit = Ui.btn(a, "改止损/止盈", 0);
+                edit.setOnClickListener(v -> showModifyDialog(a, t));
+                top.addView(edit);
+                row.addView(top);
+                row.addView(Ui.text(a, "入场 " + t.optDouble("entry_price", 0) + " · 止损 " + t.optDouble("stop_loss", 0) + " · TP1 " + t.optDouble("take_profit_1", 0) + " · TP2 " + t.optDouble("take_profit_2", 0), 10, Ui.MUTED, false));
+                tradesCard.addView(row);
+            }
+        }
+        tradesCard.addView(Ui.section(a, "跟踪交易 · " + count));
+        // put header at top
+        LinearLayout tradeWrap = Ui.card(a);
+        tradeWrap.addView(Ui.section(a, "跟踪交易 · " + count));
+        if (count == 0) tradeWrap.addView(Ui.text(a, "暂无跟踪中的交易", 12, Ui.MUTED, false));
+        // move rows from tradesCard excluding first? simpler rebuild directly; skip tradesCard
+        if (trades != null) {
+            for (int i = 0; i < trades.length(); i++) {
+                JSONObject t = trades.optJSONObject(i);
+                if (t == null) continue;
+                String status = t.optString("status", "");
+                if (!"open".equals(status) && !"entry_pending".equals(status) && !"entry_submitting".equals(status)) continue;
+                String sym = t.optString("symbol", "");
+                LinearLayout top = Ui.h(a);
+                top.addView(Ui.text(a, sym + " " + t.optString("direction", "") + " · " + status, 12, Ui.TEXT, true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                Button edit = Ui.btn(a, "改止损/止盈", 0);
+                edit.setOnClickListener(v -> showModifyDialog(a, t));
+                top.addView(edit);
+                tradeWrap.addView(top);
+                tradeWrap.addView(Ui.text(a, "入场 " + t.optDouble("entry_price", 0) + " · 止损 " + t.optDouble("stop_loss", 0) + " · TP1 " + t.optDouble("take_profit_1", 0) + " · TP2 " + t.optDouble("take_profit_2", 0), 10, Ui.MUTED, false));
+            }
+        }
+        c.addView(tradeWrap);
+    }
+
+    private static void showModifyDialog(MainActivity a, JSONObject t) {
+        LinearLayout box = Ui.v(a);
+        int p = Ui.dp(a, 12);
+        box.setPadding(p, p, p, p);
+        EditText sl = Ui.numberInput(a, "止损", String.valueOf(t.optDouble("stop_loss", 0)));
+        EditText tp1 = Ui.numberInput(a, "TP1", String.valueOf(t.optDouble("take_profit_1", 0)));
+        EditText tp2 = Ui.numberInput(a, "TP2", String.valueOf(t.optDouble("take_profit_2", 0)));
+        box.addView(sl);
+        box.addView(tp1);
+        box.addView(tp2);
+        new AlertDialog.Builder(a).setTitle("修改保护单 · " + t.optString("symbol", ""))
+                .setView(box)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("确认修改", (d, w) -> {
+                    JSONObject body = new JSONObject();
+                    try {
+                        body.put("trade_id", t.optString("trade_id", ""));
+                        body.put("stop_loss", Double.parseDouble(sl.getText().toString().trim()));
+                        body.put("tp1", Double.parseDouble(tp1.getText().toString().trim()));
+                        body.put("tp2", Double.parseDouble(tp2.getText().toString().trim()));
+                    } catch (Exception e) {
+                        a.toast("价格格式不正确");
+                        return;
+                    }
+                    postAction(a, "/api/trade/modify", body, "保护单已更新", () -> a.refreshTab(false));
+                }).show();
+    }
+
+    public static void showStrategy(MainActivity a, LinearLayout c, JSONObject data) {
+        JSONObject se = data.optJSONObject("se");
+        LinearLayout card = Ui.card(a);
+        card.addView(Ui.section(a, "Self-Evolving 多市场"));
+        if (se == null || !se.optBoolean("ok", true)) {
+            card.addView(Ui.text(a, "Self-Evolving 未连接：" + (se == null ? "无数据" : se.optString("error", "")), 12, Ui.YELLOW, false));
+        } else {
+            JSONArray markets = se.optJSONArray("markets");
+            int n = markets == null ? 0 : markets.length();
+            if (n == 0) card.addView(Ui.text(a, "暂无监控市场", 12, Ui.MUTED, false));
+            for (int i = 0; i < n; i++) {
+                JSONObject m = markets.optJSONObject(i);
+                if (m == null) continue;
+                String mid = m.optString("id", "");
+                boolean paused = m.optBoolean("paused", false);
+                LinearLayout row = Ui.h(a);
+                row.setPadding(0, Ui.dp(a, 4), 0, Ui.dp(a, 4));
+                LinearLayout left = Ui.v(a);
+                left.addView(Ui.text(a, m.optString("symbol", "") + (m.optBoolean("active", false) ? " · 当前" : ""), 12, Ui.TEXT, true));
+                left.addView(Ui.text(a, m.optString("source", "") + " · " + m.optString("interval", "") + (m.optBoolean("busy", false) ? " · AI 分析中" : ""), 10, Ui.MUTED, false));
+                row.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                row.addView(Ui.text(a, paused ? "已暂停" : "运行中", 11, paused ? Ui.YELLOW : Ui.GREEN, true));
+                Button toggle = Ui.btn(a, paused ? "恢复" : "暂停", 0);
+                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                tlp.leftMargin = Ui.dp(a, 6);
+                toggle.setOnClickListener(v -> {
+                    JSONObject body = new JSONObject();
+                    try {
+                        body.put("market_id", mid);
+                    } catch (Exception ignored) {
+                    }
+                    a.apiPost("/api/se/toggle", body, actionCb(a, "已切换", () -> a.refreshTab(false)));
+                });
+                row.addView(toggle, tlp);
+                card.addView(row);
+            }
+        }
+        c.addView(card);
+
+        LinearLayout danger = Ui.card(a);
+        danger.setBackground(Ui.bg(0xFF1d1113, 12, 0xFF5a2428));
+        danger.addView(Ui.text(a, "危险操作 · 紧急风控", 12, Ui.RED, true));
+        Button flat = Ui.btn(a, "紧急全平（需确认）", 2);
+        flat.setOnClickListener(v -> a.confirm("确认紧急全平？", "将撤销白名单品种全部挂单，并以市价平掉所有持仓。\n\n确定继续吗？", () -> {
+            JSONObject body = new JSONObject();
+            postAction(a, "/api/emergency_close", body, "已执行", () -> a.refreshTab(false));
+        }));
+        LinearLayout.LayoutParams lp = Ui.matchParams(a, 6);
+        lp.topMargin = Ui.dp(a, 8);
+        danger.addView(flat, lp);
+        Button stop = Ui.btn(a, "停止 Self-Evolving 服务", 0);
+        stop.setOnClickListener(v -> a.confirm("停止 Self-Evolving", "将停止本机 127.0.0.1:8777 上的 Self-Evolving 服务，当前模拟局进度会中断。确定吗？", () -> {
+            JSONObject body = new JSONObject();
+            postAction(a, "/api/se/stop", body, "已停止", () -> a.refreshTab(false));
+        }));
+        danger.addView(stop);
+        c.addView(danger);
+    }
+
+    public static void showSettings(MainActivity a, LinearLayout c) {
+        LinearLayout conn = Ui.card(a);
+        conn.addView(Ui.section(a, "连接"));
+        conn.addView(Ui.text(a, apiBase(a), 12, Ui.BLUE_TEXT, false));
+        conn.addView(Ui.text(a, "Token：" + (a.api.hasConnection() ? "已保存（本机）" : "未配置"), 11, Ui.MUTED, false));
+        c.addView(conn);
+        String[][] items = {
+                {"exchange", "交易所设置", "交易通道 / 行情数据源 / 凭证 / 风控 / 白名单"},
+                {"model", "AI 模型配置", "Base URL / 模型 / Key / Thinking / Reasoning"},
+                {"pnl", "盈亏统计", "资金曲线 / 每日盈亏 / 分币种 / 每笔事件"},
+                {"general", "通用与通知", "分析参数 / 交易倾向 / 飞书通知"},
+                {"display", "显示 / 决策树 / 演示", "字号 / 播放时长 / 缩放 / 演示模式"},
+                {"analysis", "获取数据 / 提交分析", "行情拉取 → 两阶段 AI 分析"},
+                {"connection", "连接配置", "服务器地址与 Token"},
+        };
+        for (String[] item : items) {
+            LinearLayout card = Ui.card(a);
+            LinearLayout row = Ui.h(a);
+            LinearLayout left = Ui.v(a);
+            left.addView(Ui.text(a, item[1], 13, Ui.TEXT, true));
+            left.addView(Ui.text(a, item[2], 10, Ui.MUTED, false));
+            row.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            row.addView(Ui.text(a, "›", 18, Ui.DIM, false));
+            card.addView(row);
+            card.setOnClickListener(v -> a.openSubpage(item[0]));
+            c.addView(card);
+        }
+    }
+
+    private static String apiBase(MainActivity a) {
+        return a.api.getBase();
+    }
+
+    public static void showExchange(MainActivity a, LinearLayout c) { ConfigPages.showExchange(a, c); }
+    public static void showAiModel(MainActivity a, LinearLayout c) { ConfigPages.showAiModel(a, c); }
+    public static void showPnl(MainActivity a, LinearLayout c) { ConfigPages.showPnl(a, c); }
+    public static void showGeneral(MainActivity a, LinearLayout c) { ToolPages.showGeneral(a, c); }
+    public static void showDisplay(MainActivity a, LinearLayout c) { ToolPages.showDisplay(a, c); }
+    public static void showAnalysis(MainActivity a, LinearLayout c) { ToolPages.showAnalysis(a, c); }
+
+    public static void showConnection(MainActivity a, LinearLayout c) {
+        EditText base = Ui.input(a, ApiClient.DEFAULT_BASE, a.api.getBase());
+        base.setTextSize(13);
+        EditText token = Ui.input(a, "访问 Token", a.api.getToken());
+        token.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        LinearLayout card = Ui.card(a);
+        card.addView(Ui.section(a, "服务器连接"));
+        card.addView(Ui.label(a, "服务器地址"));
+        card.addView(base);
+        card.addView(Ui.label(a, "Token"));
+        card.addView(token);
+        Button save = Ui.btn(a, "保存并测试连接", 1);
+        save.setOnClickListener(v -> {
+            a.api.saveConnection(base.getText().toString().trim(), token.getText().toString().trim());
+            a.apiGet("/api/control/state", new ApiClient.Callback() {
+                @Override public void onSuccess(JSONObject data) {
+                    a.toast("连接成功");
+                    a.backPressed();
+                }
+                @Override public void onError(String error) {
+                    a.toast("连接失败：" + error);
+                }
+            });
+        });
+        card.addView(save);
+        c.addView(card);
+        c.addView(Ui.text(a, "Token 保存在本机 SharedPreferences；当前链路为 HTTP 公网传输，请勿泄露地址中的 Token。", 10, Ui.MUTED, false));
+    }
+}

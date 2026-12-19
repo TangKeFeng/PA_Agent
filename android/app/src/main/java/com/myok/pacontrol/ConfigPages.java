@@ -1,0 +1,346 @@
+package com.myok.pacontrol;
+
+import android.app.AlertDialog;
+import android.text.InputType;
+import android.view.ViewGroup;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.Spinner;
+import android.widget.Switch;
+import android.widget.TextView;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+
+public class ConfigPages {
+    static void loading(MainActivity a, LinearLayout c, String text) {
+        c.removeAllViews();
+        c.addView(Ui.text(a, text, 13, Ui.MUTED, false));
+    }
+
+    static void showError(MainActivity a, LinearLayout c, String err) {
+        c.removeAllViews();
+        c.addView(Ui.text(a, "加载失败：" + err, 13, Ui.RED, false));
+    }
+
+    static void setSpinner(Spinner sp, List<String> items) {
+        ArrayAdapter<String> ad = new ArrayAdapter<>(sp.getContext(), android.R.layout.simple_spinner_item, new ArrayList<>(items));
+        ad.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        sp.setAdapter(ad);
+    }
+
+    static double num(EditText e, double def) {
+        try {
+            return Double.parseDouble(e.getText().toString().trim());
+        } catch (Exception ex) {
+            return def;
+        }
+    }
+
+    static int integer(EditText e, int def) {
+        try {
+            return Integer.parseInt(e.getText().toString().trim());
+        } catch (Exception ex) {
+            return def;
+        }
+    }
+
+    static String str(EditText e) {
+        return e.getText().toString().trim();
+    }
+
+    // ── Exchange settings ───────────────────────────────────────────────────
+    public static void showExchange(MainActivity a, LinearLayout c) {
+        loading(a, c, "正在读取交易所设置…");
+        a.apiGet("/api/settings", new ApiClient.Callback() {
+            @Override public void onSuccess(JSONObject data) {
+                JSONObject t = data.optJSONObject("trading");
+                if (t == null) t = new JSONObject();
+                c.removeAllViews();
+                LinearLayout form = Ui.card(a);
+                form.addView(Ui.section(a, "交易通道 · 币安合约 USDⓈ-M 永续"));
+                Switch enabled = Ui.switchView(a, "启用自动交易", t.optBoolean("enabled", false));
+                form.addView(enabled);
+                form.addView(Ui.label(a, "交易环境"));
+                Spinner env = Ui.spinner(a, Arrays.asList("模拟盘", "测试网", "实盘"));
+                if (t.optBoolean("paper_mode", false)) env.setSelection(0);
+                else if (t.optBoolean("testnet", false)) env.setSelection(1);
+                else env.setSelection(2);
+                form.addView(env);
+                form.addView(Ui.label(a, "确认模式"));
+                Spinner confirm = Ui.spinner(a, Arrays.asList("auto", "confirm"));
+                if ("confirm".equals(t.optString("confirm_mode", "auto"))) confirm.setSelection(1);
+                form.addView(confirm);
+                EditText key = Ui.input(a, t.optBoolean("api_key_configured", false) ? "API Key（已配置，留空不改）" : "API Key（未配置）", "");
+                EditText secret = Ui.input(a, t.optBoolean("api_key_configured", false) ? "API Secret（已配置，留空不改）" : "API Secret（未配置）", "");
+                secret.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                form.addView(key);
+                form.addView(secret);
+                EditText tkey = Ui.input(a, t.optBoolean("testnet_key_configured", false) ? "测试网 API Key（已配置，留空不改）" : "测试网 API Key（可选）", "");
+                EditText tsecret = Ui.input(a, t.optBoolean("testnet_key_configured", false) ? "测试网 API Secret（已配置，留空不改）" : "测试网 API Secret（可选）", "");
+                tsecret.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                form.addView(tkey);
+                form.addView(tsecret);
+                c.addView(form);
+
+                LinearLayout risk = Ui.card(a);
+                risk.addView(Ui.section(a, "资金 / 风控 / 白名单"));
+                EditText principal = Ui.numberInput(a, "投入本金", String.valueOf(t.optDouble("principal_usdt", 0)));
+                EditText paperBal = Ui.numberInput(a, "模拟初始资金", String.valueOf(t.optDouble("paper_initial_balance", 10000)));
+                EditText riskPct = Ui.numberInput(a, "单笔风险 %", String.valueOf(t.optDouble("risk_per_trade_pct", 1)));
+                EditText lev = Ui.numberInput(a, "杠杆", String.valueOf(t.optInt("leverage", 5)));
+                EditText maxPos = Ui.numberInput(a, "最大持仓", String.valueOf(t.optInt("max_positions", 5)));
+                EditText dailyLoss = Ui.numberInput(a, "日亏熔断 %", String.valueOf(t.optDouble("daily_loss_limit_pct", 2)));
+                EditText minConf = Ui.numberInput(a, "最低置信度", String.valueOf(t.optInt("min_confidence", 60)));
+                EditText maxDev = Ui.numberInput(a, "挂单最大偏离 %", String.valueOf(t.optDouble("max_price_deviation_pct", 3)));
+                risk.addView(principal);
+                risk.addView(paperBal);
+                risk.addView(riskPct);
+                risk.addView(lev);
+                risk.addView(maxPos);
+                risk.addView(dailyLoss);
+                risk.addView(minConf);
+                risk.addView(maxDev);
+                risk.addView(Ui.label(a, "品种白名单（逗号分隔）"));
+                EditText symbols = Ui.input(a, "BTCUSDT,ETHUSDT", t.optString("symbols", ""));
+                risk.addView(symbols);
+                Button save = Ui.btn(a, "保存交易设置", 1);
+                save.setOnClickListener(v -> {
+                    JSONObject body = new JSONObject();
+                    try {
+                        body.put("enabled", enabled.isChecked());
+                        int ep = env.getSelectedItemPosition();
+                        body.put("paper_mode", ep == 0);
+                        body.put("testnet", ep == 1);
+                        body.put("confirm_mode", confirm.getSelectedItemPosition() == 0 ? "auto" : "confirm");
+                        body.put("principal_usdt", num(principal, 0));
+                        body.put("paper_initial_balance", num(paperBal, 10000));
+                        body.put("risk_per_trade_pct", num(riskPct, 1));
+                        body.put("leverage", integer(lev, 5));
+                        body.put("max_positions", integer(maxPos, 5));
+                        body.put("daily_loss_limit_pct", num(dailyLoss, 2));
+                        body.put("min_confidence", integer(minConf, 60));
+                        body.put("max_price_deviation_pct", num(maxDev, 3));
+                        body.put("symbols", str(symbols));
+                        if (!str(key).isEmpty() && !str(secret).isEmpty()) {
+                            body.put("api_key", str(key));
+                            body.put("api_secret", str(secret));
+                        }
+                        if (!str(tkey).isEmpty() && !str(tsecret).isEmpty()) {
+                            body.put("testnet_api_key", str(tkey));
+                            body.put("testnet_api_secret", str(tsecret));
+                        }
+                    } catch (Exception ignored) {
+                    }
+                    a.apiPost("/api/settings/trading", body, Pages.actionCb(a, "交易设置已保存", null));
+                });
+                risk.addView(save);
+                c.addView(risk);
+
+                LinearLayout tools = Ui.card(a);
+                tools.addView(Ui.section(a, "预检 / 环境切换"));
+                final TextView out = Ui.text(a, "", 11, Ui.MUTED, false);
+                out.setPadding(0, Ui.dp(a, 6), 0, Ui.dp(a, 6));
+                LinearLayout r1 = Ui.h(a);
+                Button preLive = Ui.btn(a, "实盘预检", 0);
+                Button preTest = Ui.btn(a, "测试网预检", 0);
+                preLive.setOnClickListener(v -> runPreflight(a, out, "live"));
+                preTest.setOnClickListener(v -> runPreflight(a, out, "testnet"));
+                r1.addView(preLive, Ui.weightParams(1f, 0));
+                r1.addView(preTest, Ui.weightParams(1f, 0));
+                tools.addView(r1);
+                LinearLayout r2 = Ui.h(a);
+                Button toPaper = Ui.btn(a, "切换为模拟盘", 0);
+                Button toLive = Ui.btn(a, "切换为实盘", 2);
+                toPaper.setOnClickListener(v -> a.confirm("确认切换为模拟盘", "将归档旧模式状态并应用模拟盘默认风控参数，完成后需重启 PA/Self-Evolving。确定吗？", () -> switchEnv(a, out, "paper")));
+                toLive.setOnClickListener(v -> a.confirm("确认切换为实盘", "将归档旧状态并应用实盘默认参数，完成后需重启 PA/Self-Evolving，并填写实盘 Key 与预检。确定吗？", () -> switchEnv(a, out, "live")));
+                LinearLayout.LayoutParams r2lp = Ui.matchParams(a, 6);
+                r2lp.topMargin = Ui.dp(a, 4);
+                r2.addView(toPaper, Ui.weightParams(1f, 0));
+                r2.addView(toLive, Ui.weightParams(1f, 0));
+                tools.addView(r2, r2lp);
+                Button stop = Ui.btn(a, "停止 Self-Evolving 服务", 0);
+                stop.setOnClickListener(v -> a.confirm("停止 Self-Evolving", "将停止 127.0.0.1:8777 服务，确定吗？", () -> {
+                    JSONObject b = new JSONObject();
+                    Pages.postAction(a, "/api/se/stop", b, "已停止", null);
+                }));
+                tools.addView(stop);
+                tools.addView(out);
+                c.addView(tools);
+            }
+            @Override public void onError(String error) {
+                showError(a, c, error);
+            }
+        });
+    }
+
+    private static void runPreflight(MainActivity a, TextView out, String env) {
+        out.setTextColor(Ui.MUTED);
+        out.setText("正在运行预检…");
+        JSONObject body = new JSONObject();
+        try {
+            body.put("env", env);
+        } catch (Exception ignored) {
+        }
+        a.apiPost("/api/env/preflight", body, new ApiClient.Callback() {
+            @Override public void onSuccess(JSONObject data) {
+                boolean ok = data.optBoolean("ok", false);
+                out.setTextColor(ok ? Ui.GREEN : Ui.RED);
+                out.setText(data.optString("output", data.optString("message", "")));
+            }
+            @Override public void onError(String error) {
+                out.setTextColor(Ui.RED);
+                out.setText("预检失败：" + error);
+            }
+        });
+    }
+
+    private static void switchEnv(MainActivity a, TextView out, String target) {
+        JSONObject body = new JSONObject();
+        try {
+            body.put("target", target);
+            body.put("confirm", true);
+        } catch (Exception ignored) {
+        }
+        out.setTextColor(Ui.MUTED);
+        out.setText("正在切换环境…");
+        a.apiPost("/api/env/switch", body, new ApiClient.Callback() {
+            @Override public void onSuccess(JSONObject data) {
+                boolean ok = data.optBoolean("ok", false);
+                out.setTextColor(ok ? Ui.GREEN : Ui.RED);
+                out.setText(data.optString("output", data.optString("message", "")));
+            }
+            @Override public void onError(String error) {
+                out.setTextColor(Ui.RED);
+                out.setText("切换失败：" + error);
+            }
+        });
+    }
+
+    // ── AI model ────────────────────────────────────────────────────────────
+    public static void showAiModel(MainActivity a, LinearLayout c) {
+        loading(a, c, "正在读取模型配置…");
+        a.apiGet("/api/settings", new ApiClient.Callback() {
+            @Override public void onSuccess(JSONObject data) {
+                JSONObject p = data.optJSONObject("provider");
+                if (p == null) p = new JSONObject();
+                c.removeAllViews();
+                LinearLayout card = Ui.card(a);
+                card.addView(Ui.section(a, "AI 模型配置 · PA / Self-Evolving 共用"));
+                card.addView(Ui.label(a, "Base URL"));
+                EditText base = Ui.input(a, "https://.../v1", p.optString("base_url", ""));
+                EditText model = Ui.input(a, "模型 model", p.optString("model", ""));
+                EditText key = Ui.input(a, p.optBoolean("has_key", false) ? "API Key（" + p.optString("key_mask", "") + "，留空不改）" : "API Key", "");
+                key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                EditText glm = Ui.input(a, p.optBoolean("has_backup_glm_key", false) ? "GLM 备用 Key（" + p.optString("backup_glm_key_mask", "") + "，留空不改）" : "GLM 备用 Key（可选）", "");
+                glm.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                card.addView(base);
+                card.addView(model);
+                card.addView(key);
+                card.addView(glm);
+                Switch thinking = Ui.switchView(a, "启用 Thinking", p.optBoolean("thinking", true));
+                card.addView(thinking);
+                card.addView(Ui.label(a, "Reasoning Effort"));
+                Spinner effort = Ui.spinner(a, Arrays.asList("low", "medium", "high", "max"));
+                String curEffort = p.optString("reasoning_effort", "low");
+                for (int i = 0; i < 4; i++) if (effort.getItemAtPosition(i).equals(curEffort)) effort.setSelection(i);
+                card.addView(effort);
+                EditText ctx = Ui.numberInput(a, "上下文窗口", String.valueOf(p.optInt("context_window", 128000)));
+                card.addView(ctx);
+                Button save = Ui.btn(a, "保存模型配置", 1);
+                save.setOnClickListener(v -> {
+                    JSONObject body = new JSONObject();
+                    try {
+                        body.put("base_url", str(base));
+                        body.put("model", str(model));
+                        if (!str(key).isEmpty()) body.put("api_key", str(key));
+                        if (!str(glm).isEmpty()) body.put("backup_glm_api_key", str(glm));
+                        body.put("thinking", thinking.isChecked());
+                        body.put("reasoning_effort", String.valueOf(effort.getSelectedItem()));
+                        body.put("context_window", integer(ctx, 128000));
+                    } catch (Exception ignored) {
+                    }
+                    a.apiPost("/api/settings/provider", body, Pages.actionCb(a, "模型配置已保存", null));
+                });
+                card.addView(save);
+                c.addView(card);
+                c.addView(Ui.text(a, "保存后写入 PA Agent config/settings.json 的 provider；Self-Evolving 下次调用自动生效。", 10, Ui.MUTED, false));
+            }
+            @Override public void onError(String error) {
+                showError(a, c, error);
+            }
+        });
+    }
+
+    // ── PnL stats ───────────────────────────────────────────────────────────
+    public static void showPnl(MainActivity a, LinearLayout c) {
+        loading(a, c, "正在读取盈亏统计…");
+        a.apiGet("/api/pnl", new ApiClient.Callback() {
+            @Override public void onSuccess(JSONObject rep) {
+                c.removeAllViews();
+                if (!rep.optBoolean("available", false) && rep.optJSONObject("totals") == null) {
+                    c.addView(Ui.text(a, "暂无盈亏数据", 13, Ui.MUTED, false));
+                    return;
+                }
+                JSONObject totals = rep.optJSONObject("totals");
+                if (totals == null) totals = new JSONObject();
+                LinearLayout main = Ui.card(a);
+                main.addView(Ui.section(a, "汇总 · " + rep.optString("generated_at", "")));
+                String[][] cells = {
+                        {"交易盈亏", Pages.fmtSigned(Pages.dbl(totals, "trade_pnl", 0))},
+                        {"已实现", Pages.fmtSigned(Pages.dbl(totals, "realized", 0))},
+                        {"浮动盈亏", Pages.fmtSigned(Pages.dbl(totals, "unrealized", 0))},
+                        {"胜率", totals.has("win_rate") ? String.format(Locale.US, "%.1f%%", Pages.dbl(totals, "win_rate", 0)) : "—"},
+                };
+                int[] tones = {Pages.tone(Pages.dbl(totals, "trade_pnl", 0)), Pages.tone(Pages.dbl(totals, "realized", 0)), Pages.tone(Pages.dbl(totals, "unrealized", 0)), null == null ? 0 : 0};
+                // tone array requires Integer; use gridFields with null for win rate
+                Pages.gridFields(a, main, cells, new int[]{tones[0], tones[1], tones[2]});
+                c.addView(main);
+
+                LinearLayout perCard = Ui.card(a);
+                perCard.addView(Ui.section(a, "分币种盈亏"));
+                JSONArray per = rep.optJSONArray("per_symbol");
+                if (per == null || per.length() == 0) perCard.addView(Ui.text(a, "暂无", 12, Ui.MUTED, false));
+                if (per != null) for (int i = 0; i < per.length(); i++) {
+                    JSONObject r = per.optJSONObject(i);
+                    if (r == null) continue;
+                    LinearLayout row = Ui.h(a);
+                    row.setPadding(0, Ui.dp(a, 4), 0, Ui.dp(a, 4));
+                    row.addView(Ui.text(a, r.optString("symbol", ""), 12, Ui.TEXT, true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.4f));
+                    row.addView(Ui.text(a, Pages.fmtSigned(Pages.dbl(r, "realized", 0)), 11, Pages.tone(Pages.dbl(r, "realized", 0)), false), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                    row.addView(Ui.text(a, Pages.fmtSigned(Pages.dbl(r, "total", 0)), 11, Pages.tone(Pages.dbl(r, "total", 0)), true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                    perCard.addView(row);
+                }
+                c.addView(perCard);
+
+                LinearLayout evCard = Ui.card(a);
+                evCard.addView(Ui.section(a, "每笔事件"));
+                JSONArray evs = rep.optJSONArray("events");
+                int en = evs == null ? 0 : evs.length();
+                if (en == 0) evCard.addView(Ui.text(a, "暂无事件", 12, Ui.MUTED, false));
+                for (int i = Math.max(0, en - 30); i < en; i++) {
+                    JSONObject e = evs.optJSONObject(i);
+                    if (e == null) continue;
+                    double pnl = Pages.dbl(e, "pnl", 0);
+                    LinearLayout row = Ui.h(a);
+                    row.setPadding(0, Ui.dp(a, 3), 0, Ui.dp(a, 3));
+                    row.addView(Ui.text(a, e.optString("time_str", ""), 10, Ui.MUTED, false), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f));
+                    row.addView(Ui.text(a, e.optString("symbol_short", e.optString("symbol", "")), 11, Ui.TEXT, false), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.8f));
+                    row.addView(Ui.text(a, Pages.fmtSigned(pnl), 11, Pages.tone(pnl), true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                    evCard.addView(row);
+                }
+                c.addView(evCard);
+            }
+            @Override public void onError(String error) {
+                showError(a, c, error);
+            }
+        });
+    }
+}

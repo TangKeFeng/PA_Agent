@@ -148,7 +148,7 @@ def _live_summary(cfg: Any) -> dict[str, Any]:
         typ = str(o.get("type") or "")
         px = o.get("stopPrice") if typ != "LIMIT" else o.get("price")
         orders.append(
-            {"symbol": o.get("symbol"), "type": typ,
+            {"order_id": o.get("orderId"), "symbol": o.get("symbol"), "type": typ,
              "side": "买入" if o.get("side") == "BUY" else "卖出",
              "price": str(px or ""), "qty": str(o.get("origQty") or ""),
              "executed": str(o.get("executedQty") or "0"),
@@ -289,6 +289,7 @@ def build_summary() -> dict[str, Any]:
         px = o.get("stopPrice") if typ != "LIMIT" else o.get("price")
         orders.append(
             {
+                "order_id": o.get("orderId"),
                 "symbol": o.get("symbol"),
                 "type": typ,
                 "side": "买入" if o.get("side") == "BUY" else "卖出",
@@ -452,16 +453,33 @@ load();setInterval(load,5000);
 </script></body></html>"""
 
 
+def _safe_build_summary() -> dict[str, Any]:
+    last_exc: Exception | None = None
+    for _ in range(4):
+        try:
+            return build_summary()
+        except OSError as exc:
+            last_exc = exc
+            time.sleep(0.25)
+    raise last_exc if last_exc is not None else RuntimeError("summary failed")
+
+
+def _invalidate_summary_cache() -> None:
+    global _CACHE
+    with _CACHE_LOCK:
+        _CACHE = (0.0, {})
+
+
 class _Handler(BaseHTTPRequestHandler):
-    server_version = "PADash/1.0"
+    server_version = "PADash/2.0"
 
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
         return
 
-    def _token_ok(self) -> bool:
+    def _token_ok(self, *, allow_query: bool = True) -> bool:
         want = get_token()
         got = (self.headers.get("X-Dash-Token") or "").strip()
-        if not got:
+        if not got and allow_query:
             qs = parse_qs(urlparse(self.path).query)
             got = (qs.get("token") or [""])[0].strip()
         return bool(got) and secrets.compare_digest(got, want)
@@ -477,25 +495,191 @@ class _Handler(BaseHTTPRequestHandler):
         except Exception:  # noqa: BLE001
             pass
 
+    def _send_json(self, code: int, obj: Any) -> None:
+        self._send(code, json.dumps(obj, ensure_ascii=False, default=str).encode("utf-8"),
+                   "application/json; charset=utf-8")
+
+    def _read_json(self) -> dict[str, Any]:
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        if length <= 0:
+            return {}
+        if length > 1_000_000:
+            raise ValueError("请求体过大")
+        raw = self.rfile.read(length)
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except Exception as exc:  # noqa: BLE001
+            raise ValueError("请求体不是合法 JSON") from exc
+        if not isinstance(data, dict):
+            raise ValueError("请求体必须是 JSON 对象")
+        return data
+
     def do_GET(self) -> None:  # noqa: N802
-        path = urlparse(self.path).path
+        parsed = urlparse(self.path)
+        path = parsed.path
+        qs = parse_qs(parsed.query)
         if path in ("/", "/index.html"):
             self._send(200, _HTML.encode("utf-8"), "text/html; charset=utf-8")
             return
-        if path == "/api/summary":
-            if not self._token_ok():
-                self._send(401, b'{"error":"unauthorized"}', "application/json; charset=utf-8")
-                return
-            try:
-                data = build_summary()
-                self._send(200, json.dumps(data, ensure_ascii=False).encode("utf-8"),
-                           "application/json; charset=utf-8")
-            except Exception as exc:  # noqa: BLE001
-                logger.exception("dashboard summary failed")
-                self._send(500, json.dumps({"error": str(exc)}, ensure_ascii=False).encode("utf-8"),
-                           "application/json; charset=utf-8")
+        if not path.startswith("/api/"):
+            self._send(404, b"not found", "text/plain; charset=utf-8")
             return
-        self._send(404, b"not found", "text/plain; charset=utf-8")
+        if not self._token_ok(allow_query=True):
+            self._send_json(401, {"ok": False, "error": "unauthorized"})
+            return
+        try:
+            if path == "/api/summary":
+                self._send_json(200, _safe_build_summary())
+                return
+            if path == "/api/control/state":
+                from pa_agent.util import mobile_control as mc
+
+                self._send_json(200, mc.full_state(_safe_build_summary()))
+                return
+            if path == "/api/market/sources":
+                from pa_agent.util import mobile_control as mc
+
+                self._send_json(200, {"ok": True, "sources": mc.market_sources()})
+                return
+            if path == "/api/market/symbols":
+                from pa_agent.util import mobile_control as mc
+
+                source = (qs.get("source") or [""])[0] or "binance_futures"
+                self._send_json(200, mc.market_symbols(source))
+                return
+            if path == "/api/pnl":
+                from pa_agent.util import mobile_trading as mt
+
+                self._send_json(200, mt.pnl_payload())
+                return
+            if path == "/api/trades":
+                from pa_agent.util import mobile_trading as mt
+
+                self._send_json(200, {"ok": True, "trades": mt.list_trades()})
+                return
+            if path == "/api/settings":
+                from pa_agent.util import mobile_control as mc
+                from pa_agent.util import mobile_trading as mt
+
+                s = mt._load_settings()
+                self._send_json(200, {
+                    "ok": True,
+                    "trading": mt.trading_public(s),
+                    "provider": mt.provider_public(s),
+                    "general": mt.general_public(s),
+                    "feishu": mt.feishu_public(s),
+                    "market_sources": mc.market_sources(),
+                })
+                return
+            if path == "/api/se/markets":
+                from pa_agent.util import mobile_control as mc
+
+                self._send_json(200, mc.se_markets())
+                return
+            if path == "/api/analysis/status":
+                from pa_agent.util import mobile_control as mc
+
+                job_id = (qs.get("job_id") or [""])[0] or None
+                self._send_json(200, mc.analysis_status(job_id))
+                return
+            self._send_json(404, {"ok": False, "error": "接口不存在"})
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("dashboard GET %s failed", path)
+            self._send_json(500, {"ok": False, "error": str(exc)})
+
+    def do_POST(self) -> None:  # noqa: N802
+        path = urlparse(self.path).path
+        if not path.startswith("/api/"):
+            self._send(404, b"not found", "text/plain; charset=utf-8")
+            return
+        if not self._token_ok(allow_query=False):
+            self._send_json(401, {"ok": False, "error": "unauthorized"})
+            return
+        try:
+            body = self._read_json()
+            confirm_required = path in (
+                "/api/order/cancel", "/api/position/close", "/api/emergency_close",
+                "/api/order/manual", "/api/trade/modify", "/api/env/switch", "/api/se/stop",
+            )
+            if confirm_required and body.get("confirm") is not True:
+                raise ValueError("该操作需要二次确认（confirm=true）")
+            from pa_agent.util import mobile_control as mc
+            from pa_agent.util import mobile_trading as mt
+
+            if path == "/api/market/fetch":
+                res = mc.fetch_market_data(
+                    str(body.get("source") or "binance_futures"),
+                    str(body.get("symbol") or ""),
+                    str(body.get("timeframe") or "15m"),
+                    int(body.get("bars") or 100),
+                )
+                self._send_json(200, {"ok": True, **res})
+            elif path == "/api/analysis/submit":
+                res = mc.submit_analysis(
+                    str(body.get("source") or "binance_futures"),
+                    str(body.get("symbol") or ""),
+                    str(body.get("timeframe") or "15m"),
+                    int(body.get("bars") or 100),
+                )
+                self._send_json(200, res)
+            elif path == "/api/se/toggle":
+                res = mc.se_toggle(body.get("market_id"))
+                self._send_json(200, res)
+            elif path == "/api/se/stop":
+                res = mc.stop_self_evolving()
+                self._send_json(200, res)
+            elif path == "/api/env/preflight":
+                res = mc.env_preflight(str(body.get("env") or "live"))
+                self._send_json(200, res)
+            elif path == "/api/env/switch":
+                res = mc.env_switch(str(body.get("target") or ""))
+                _invalidate_summary_cache()
+                self._send_json(200, res)
+            elif path == "/api/order/cancel":
+                res = mt.cancel_order(str(body.get("symbol") or ""), body.get("order_id"))
+                _invalidate_summary_cache()
+                self._send_json(200, res)
+            elif path == "/api/position/close":
+                res = mt.close_position(str(body.get("symbol") or ""))
+                _invalidate_summary_cache()
+                self._send_json(200, res)
+            elif path == "/api/emergency_close":
+                res = mt.emergency_close()
+                _invalidate_summary_cache()
+                self._send_json(200, res)
+            elif path == "/api/order/manual":
+                res = mt.manual_order(body)
+                _invalidate_summary_cache()
+                self._send_json(200, res)
+            elif path == "/api/trade/modify":
+                res = mt.modify_trade(body)
+                _invalidate_summary_cache()
+                self._send_json(200, res)
+            elif path == "/api/settings/trading":
+                res = mt.update_trading_settings(body)
+                _invalidate_summary_cache()
+                self._send_json(200, {"ok": True, "trading": res})
+            elif path == "/api/settings/provider":
+                res = mt.update_provider_settings(body)
+                self._send_json(200, {"ok": True, "provider": res})
+            elif path == "/api/settings/general":
+                res = mt.update_general_settings(body)
+                self._send_json(200, {"ok": True, "general": res})
+            elif path == "/api/settings/feishu":
+                res = mt.update_feishu_settings(body)
+                self._send_json(200, {"ok": True, "feishu": res})
+            else:
+                self._send_json(404, {"ok": False, "error": "接口不存在"})
+        except ValueError as exc:
+            self._send_json(400, {"ok": False, "error": str(exc)})
+        except RuntimeError as exc:
+            self._send_json(502, {"ok": False, "error": str(exc)})
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("dashboard POST %s failed", path)
+            self._send_json(500, {"ok": False, "error": str(exc)})
 
 
 def start(port: int = DEFAULT_PORT, host: str = "0.0.0.0") -> tuple[int, str]:
