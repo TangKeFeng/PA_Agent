@@ -332,6 +332,8 @@ _TRADING_INCOME_TYPES = {
 
 def build_live_pnl_report(cfg: Any) -> dict[str, Any]:
     """Live / testnet PnL report scoped to the strategy whitelist (last 30 days income)."""
+    from concurrent.futures import ThreadPoolExecutor
+
     from pa_agent.trading.auto_trade import make_client, parse_symbol_whitelist
 
     client = make_client(cfg)
@@ -341,16 +343,31 @@ def build_live_pnl_report(cfg: Any) -> dict[str, Any]:
     def _in_scope(sym: Any) -> bool:
         return (not wl) or (str(sym or "").upper() in wl)
 
-    bal = client.get_usdt_balance()
+    def _fetch_positions() -> list[dict[str, Any]]:
+        return [p for p in client.get_positions() if _in_scope(p.get("symbol"))]
+
+    def _fetch_orders() -> list[dict[str, Any]]:
+        rows: list[dict[str, Any]] = []
+        for _sym in (whitelist or [None]):
+            rows.extend(o for o in client.get_open_orders(_sym) if _in_scope(o.get("symbol")))
+        return rows
+
+    def _fetch_income() -> list[dict[str, Any]]:
+        try:
+            return fetch_whitelist_income(client, whitelist, days=30)
+        except Exception:  # noqa: BLE001
+            return []
+
+    with ThreadPoolExecutor(max_workers=4, thread_name_prefix="pnl-live") as pool:
+        f_bal = pool.submit(client.get_usdt_balance)
+        f_pos = pool.submit(_fetch_positions)
+        f_ord = pool.submit(_fetch_orders)
+        f_inc = pool.submit(_fetch_income)
+        bal = f_bal.result()
+        positions_raw = f_pos.result()
+        orders_raw = f_ord.result()
+        incomes = f_inc.result()
     balance = float(bal.get("balance") or 0.0)
-    positions_raw = [p for p in client.get_positions() if _in_scope(p.get("symbol"))]
-    orders_raw: list[dict[str, Any]] = []
-    for _sym in (whitelist or [None]):
-        orders_raw.extend(o for o in client.get_open_orders(_sym) if _in_scope(o.get("symbol")))
-    try:
-        incomes = fetch_whitelist_income(client, whitelist, days=30)
-    except Exception:  # noqa: BLE001
-        incomes = []
 
     per: dict[str, dict[str, Any]] = {}
 

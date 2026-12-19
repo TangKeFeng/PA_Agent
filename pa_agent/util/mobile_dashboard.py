@@ -36,6 +36,9 @@ _CACHE_TTL_S = 15.0
 _SUMMARY_WORKER_STOP = threading.Event()
 _SUMMARY_WORKER: threading.Thread | None = None
 _SUMMARY_WORKER_LOCK = threading.Lock()
+_PNL_WORKER_STOP = threading.Event()
+_PNL_WORKER: threading.Thread | None = None
+_PNL_WORKER_LOCK = threading.Lock()
 
 
 def get_token() -> str:
@@ -559,6 +562,29 @@ def _start_summary_worker() -> None:
         _SUMMARY_WORKER.start()
 
 
+def _pnl_worker_loop() -> None:
+    while not _PNL_WORKER_STOP.is_set():
+        try:
+            from pa_agent.util import mobile_trading as mt
+
+            mt.pnl_payload()
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("pnl prewarm failed: %s", exc)
+        _PNL_WORKER_STOP.wait(1.0)
+
+
+def _start_pnl_worker() -> None:
+    global _PNL_WORKER
+    with _PNL_WORKER_LOCK:
+        if _PNL_WORKER is not None and _PNL_WORKER.is_alive():
+            return
+        _PNL_WORKER_STOP.clear()
+        _PNL_WORKER = threading.Thread(
+            target=_pnl_worker_loop, name="pa-pnl-prewarm", daemon=True
+        )
+        _PNL_WORKER.start()
+
+
 class _Handler(BaseHTTPRequestHandler):
     server_version = "PADash/2.0"
 
@@ -833,6 +859,7 @@ def start(port: int = DEFAULT_PORT, host: str = "0.0.0.0") -> tuple[int, str]:
         t.start()
         _SERVER, _THREAD = httpd, t
         _start_summary_worker()
+        _start_pnl_worker()
         logger.info("Mobile dashboard listening on http://%s:%s/", host, bound)
         return bound, get_token()
 

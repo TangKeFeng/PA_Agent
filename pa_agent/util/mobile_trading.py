@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 import time
 import uuid
 from typing import Any
@@ -600,12 +601,15 @@ def execute_plan_from_analysis(body: dict[str, Any]) -> dict[str, Any]:
 
 
 _PNL_CACHE: dict[str, Any] = {"key": None, "ts": 0.0, "data": None}
+_PNL_CACHE_TTL_S = 8.0
+_PNL_LOCK = threading.Lock()
 
 
 def clear_pnl_cache() -> None:
-    _PNL_CACHE["key"] = None
-    _PNL_CACHE["ts"] = 0.0
-    _PNL_CACHE["data"] = None
+    with _PNL_LOCK:
+        _PNL_CACHE["key"] = None
+        _PNL_CACHE["ts"] = 0.0
+        _PNL_CACHE["data"] = None
 
 
 def pnl_payload() -> dict[str, Any]:
@@ -618,68 +622,75 @@ def pnl_payload() -> dict[str, Any]:
         pnl_reset.reset_at_ms(),
     )
     now = time.time()
-    cached = _PNL_CACHE.get("data")
-    if cached is not None and _PNL_CACHE.get("key") == cache_key and now - float(_PNL_CACHE.get("ts") or 0) < 8.0:
-        return cached
-    try:
-        if bool(getattr(cfg, "paper_mode", False)):
-            rep = pnl_stats.build_pnl_report()
-        else:
-            rep = pnl_stats.build_live_pnl_report(cfg)
-        if isinstance(rep, dict):
-            totals = rep.get("totals")
-            if not isinstance(totals, dict):
-                totals = {}
-                rep["totals"] = totals
-            trade_pnl = float(totals.get("trade_pnl", 0.0) or 0.0)
-            try:
-                cost = token_stats.cost_summary()
-            except Exception:  # noqa: BLE001
-                cost = {}
-            total_cost_usdt = float(cost.get("total_cost_usdt", 0.0) or 0.0)
-            rep["cost"] = {
-                "total_cost_cny": round(float(cost.get("total_cost_cny", 0.0) or 0.0), 2),
-                "total_cost_usdt": round(total_cost_usdt, 2),
-                "pa_cost_cny": round(float(cost.get("pa_cost_cny", 0.0) or 0.0), 2),
-                "se_cost_cny": round(float(cost.get("se_cost_cny", 0.0) or 0.0), 2),
-                "usdcny_rate": cost.get("usdcny_rate", 7.2),
-                "all_pa_cost_cny": round(float(cost.get("all_pa_cost_cny", 0.0) or 0.0), 2),
-                "all_se_cost_cny": round(float(cost.get("all_se_cost_cny", 0.0) or 0.0), 2),
-                "all_total_cost_cny": round(float(cost.get("all_total_cost_cny", 0.0) or 0.0), 2),
-                "all_total_cost_usdt": round(float(cost.get("all_total_cost_usdt", 0.0) or 0.0), 2),
-            }
-            rep["net_profit_usdt"] = round(trade_pnl - total_cost_usdt, 2)
-            principal = float(getattr(cfg, "principal_usdt", 0.0) or 0.0)
-            rep["return_pct"] = round(rep["net_profit_usdt"] / principal * 100.0, 2) if principal > 0 else None
-            try:
-                from pa_agent.util.pnl_reset import equity_baseline, load_baseline
+    with _PNL_LOCK:
+        cached = _PNL_CACHE.get("data")
+        if cached is not None and _PNL_CACHE.get("key") == cache_key and now - float(_PNL_CACHE.get("ts") or 0) < _PNL_CACHE_TTL_S:
+            return cached
+    with _PNL_LOCK:
+        now = time.time()
+        cached = _PNL_CACHE.get("data")
+        if cached is not None and _PNL_CACHE.get("key") == cache_key and now - float(_PNL_CACHE.get("ts") or 0) < _PNL_CACHE_TTL_S:
+            return cached
+        rep: Any = None
+        try:
+            if bool(getattr(cfg, "paper_mode", False)):
+                rep = pnl_stats.build_pnl_report()
+            else:
+                rep = pnl_stats.build_live_pnl_report(cfg)
+            if isinstance(rep, dict):
+                totals = rep.get("totals")
+                if not isinstance(totals, dict):
+                    totals = {}
+                    rep["totals"] = totals
+                trade_pnl = float(totals.get("trade_pnl", 0.0) or 0.0)
+                try:
+                    cost = token_stats.cost_summary()
+                except Exception:  # noqa: BLE001
+                    cost = {}
+                total_cost_usdt = float(cost.get("total_cost_usdt", 0.0) or 0.0)
+                rep["cost"] = {
+                    "total_cost_cny": round(float(cost.get("total_cost_cny", 0.0) or 0.0), 2),
+                    "total_cost_usdt": round(total_cost_usdt, 2),
+                    "pa_cost_cny": round(float(cost.get("pa_cost_cny", 0.0) or 0.0), 2),
+                    "se_cost_cny": round(float(cost.get("se_cost_cny", 0.0) or 0.0), 2),
+                    "usdcny_rate": cost.get("usdcny_rate", 7.2),
+                    "all_pa_cost_cny": round(float(cost.get("all_pa_cost_cny", 0.0) or 0.0), 2),
+                    "all_se_cost_cny": round(float(cost.get("all_se_cost_cny", 0.0) or 0.0), 2),
+                    "all_total_cost_cny": round(float(cost.get("all_total_cost_cny", 0.0) or 0.0), 2),
+                    "all_total_cost_usdt": round(float(cost.get("all_total_cost_usdt", 0.0) or 0.0), 2),
+                }
+                rep["net_profit_usdt"] = round(trade_pnl - total_cost_usdt, 2)
+                principal = float(getattr(cfg, "principal_usdt", 0.0) or 0.0)
+                rep["return_pct"] = round(rep["net_profit_usdt"] / principal * 100.0, 2) if principal > 0 else None
+                try:
+                    from pa_agent.util.pnl_reset import equity_baseline, load_baseline
 
-                rep["baseline"] = load_baseline()
-                eqb = equity_baseline()
-                rep["equity_baseline"] = eqb
-                if eqb is not None:
-                    rep["period_pnl_usdt"] = round(trade_pnl, 2)
-                else:
+                    rep["baseline"] = load_baseline()
+                    eqb = equity_baseline()
+                    rep["equity_baseline"] = eqb
+                    if eqb is not None:
+                        rep["period_pnl_usdt"] = round(trade_pnl, 2)
+                    else:
+                        rep["period_pnl_usdt"] = None
+                except Exception:  # noqa: BLE001
+                    rep["baseline"] = {}
+                    rep["equity_baseline"] = None
                     rep["period_pnl_usdt"] = None
-            except Exception:  # noqa: BLE001
-                rep["baseline"] = {}
-                rep["equity_baseline"] = None
-                rep["period_pnl_usdt"] = None
-            try:
-                from pa_agent.util import se_control
+                try:
+                    from pa_agent.util import se_control
 
-                rep["self_evolving"] = se_control.self_evolving_markets_info()
-            except Exception:  # noqa: BLE001
-                rep["self_evolving"] = {}
-            period_pnl_val = rep.get("period_pnl_usdt")
-            base_pnl = float(period_pnl_val) if isinstance(period_pnl_val, (int, float)) else trade_pnl
-            rep["period_cost_usdt"] = round(total_cost_usdt, 2)
-            rep["period_net_profit_usdt"] = round(base_pnl - total_cost_usdt, 2)
-        return rep
-    except Exception as exc:  # noqa: BLE001
-        return {"available": False, "error": str(exc), "totals": {}, "per_symbol": [], "daily": [], "curve": [], "events": []}
-    finally:
-        if isinstance(rep, dict):
-            _PNL_CACHE["key"] = cache_key
-            _PNL_CACHE["ts"] = time.time()
-            _PNL_CACHE["data"] = rep
+                    rep["self_evolving"] = se_control.self_evolving_markets_info()
+                except Exception:  # noqa: BLE001
+                    rep["self_evolving"] = {}
+                period_pnl_val = rep.get("period_pnl_usdt")
+                base_pnl = float(period_pnl_val) if isinstance(period_pnl_val, (int, float)) else trade_pnl
+                rep["period_cost_usdt"] = round(total_cost_usdt, 2)
+                rep["period_net_profit_usdt"] = round(base_pnl - total_cost_usdt, 2)
+            return rep
+        except Exception as exc:  # noqa: BLE001
+            return {"available": False, "error": str(exc), "totals": {}, "per_symbol": [], "daily": [], "curve": [], "events": []}
+        finally:
+            if isinstance(rep, dict):
+                _PNL_CACHE["key"] = cache_key
+                _PNL_CACHE["ts"] = time.time()
+                _PNL_CACHE["data"] = rep
