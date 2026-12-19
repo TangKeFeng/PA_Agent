@@ -141,7 +141,7 @@ public class Pages {
                         {"浮动盈亏", fmtSigned(dbl(acc, "unrealized", 0))},
                         {"扣成本净利", fmtSigned(dbl(data, "net_profit_usdt", 0)) + " U"},
                         {"AI成本(累计)", "¥" + money(allCostCny) + " ≈ " + money(allCostUsdt) + " U"},
-                        {"本期AI成本", "¥" + money(periodCostCny) + " U"},
+                        {"本期AI成本", "¥" + money(periodCostCny) + " ≈ " + money(periodCostUsdt) + " U"},
                         {"已实现", fmtSigned(dbl(acc, "realized", 0))},
                         {"投入本金", money(principal) + " U"},
                         {"本期盈亏", hasPeriod ? fmtSigned(periodPnl) + " U" : "—"},
