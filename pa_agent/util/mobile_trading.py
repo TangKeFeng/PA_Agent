@@ -590,11 +590,19 @@ def pnl_payload() -> dict[str, Any]:
             principal = float(getattr(cfg, "principal_usdt", 0.0) or 0.0)
             rep["return_pct"] = round(rep["net_profit_usdt"] / principal * 100.0, 2) if principal > 0 else None
             try:
-                from pa_agent.util.pnl_reset import load_baseline
+                from pa_agent.util.pnl_reset import equity_baseline, load_baseline
 
                 rep["baseline"] = load_baseline()
+                eqb = equity_baseline()
+                rep["equity_baseline"] = eqb
+                if eqb is not None:
+                    rep["period_pnl_usdt"] = round(float(totals.get("equity", 0.0) or 0.0) - eqb, 2)
+                else:
+                    rep["period_pnl_usdt"] = None
             except Exception:  # noqa: BLE001
                 rep["baseline"] = {}
+                rep["equity_baseline"] = None
+                rep["period_pnl_usdt"] = None
         return rep
     except Exception as exc:  # noqa: BLE001
         return {"available": False, "error": str(exc), "totals": {}, "per_symbol": [], "daily": [], "curve": [], "events": []}

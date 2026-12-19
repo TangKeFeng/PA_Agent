@@ -27,6 +27,17 @@ def reset_at_ms() -> int:
         return 0
 
 
+def equity_baseline() -> float | None:
+    try:
+        v = load_baseline().get("equity_baseline")
+        if v in (None, ""):
+            return None
+        f = float(v)
+        return f if f > 0 else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def reset_pnl(settings: Any = None, *, path: Path | None = None) -> dict[str, Any]:
     """记录当前时间为新统计起点；模拟盘同时清空本地模拟账户。"""
     from pa_agent.config.paths import SETTINGS_JSON_PATH
@@ -37,13 +48,8 @@ def reset_pnl(settings: Any = None, *, path: Path | None = None) -> dict[str, An
     pa_raw = token_stats.report()
     se_raw = token_stats.self_evolving_summary()
     now_ms = int(time.time() * 1000)
-    data = {
-        "reset_at_ms": now_ms,
-        "reset_at": time.strftime("%Y-%m-%d %H:%M:%S"),
-        "pa_cost_cny": round(float(pa_raw.get("cost_cny", 0.0) or 0.0), 6),
-        "se_cost_cny": round(float(se_raw.get("cost_cny", 0.0) or 0.0), 6),
-    }
     extra = ""
+    equity_base: float | None = None
     try:
         bt = getattr(s, "binance_trading", None)
         if bt is not None and bool(getattr(bt, "paper_mode", False)):
@@ -51,13 +57,34 @@ def reset_pnl(settings: Any = None, *, path: Path | None = None) -> dict[str, An
 
             init = float(getattr(bt, "paper_initial_balance", 10000.0) or 10000.0)
             extra = "；" + str(paper_broker.reset_paper_account(init))
+            equity_base = round(init, 4)
+        elif bt is not None:
+            try:
+                from pa_agent.trading.auto_trade import make_client, parse_symbol_whitelist
+
+                client = make_client(bt)
+                bal = client.get_usdt_balance()
+                wl = set(parse_symbol_whitelist(getattr(bt, "symbols", "")))
+                positions = client.get_positions()
+                if wl:
+                    positions = [p for p in positions if str(p.get("symbol") or "").upper() in wl]
+                unreal = sum(float(p.get("unrealized_pnl") or 0.0) for p in positions)
+                equity_base = round(float(bal.get("balance") or 0.0) + unreal, 4)
+            except Exception as exc:  # noqa: BLE001
+                extra = f"；期初权益获取失败：{exc}"
     except Exception as exc:  # noqa: BLE001
         extra = f"；模拟盘重置失败：{exc}"
+    data = {
+        "reset_at_ms": now_ms,
+        "reset_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "equity_baseline": equity_base,
+        "pa_cost_cny": round(float(pa_raw.get("cost_cny", 0.0) or 0.0), 6),
+        "se_cost_cny": round(float(se_raw.get("cost_cny", 0.0) or 0.0), 6),
+    }
     p = Path(path) if path else BASELINE_PATH
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    return {
-        "ok": True,
-        "message": "盈亏记录已重置（仅统计此刻之后的新记录，不影响交易所历史）" + extra,
-        "baseline": data,
-    }
+    msg = "盈亏记录已重置（仅统计此刻之后的新记录，不影响交易所历史）"
+    if equity_base is not None:
+        msg += f"；期初权益 {equity_base:.2f} U"
+    return {"ok": True, "message": msg + extra, "baseline": data}

@@ -89,6 +89,8 @@ class BinancePnlStatsDialog(QDialog):
         self._sum_labels: dict[str, QLabel] = {}
         for key, text in (
             ("equity", "总权益:"),
+            ("equity_baseline", "期初权益:"),
+            ("period_pnl", "本期盈亏:"),
             ("trade_pnl", "交易盈亏:"),
             ("realized", "已实现:"),
             ("unrealized", "浮动盈亏:"),
@@ -237,6 +239,13 @@ class BinancePnlStatsDialog(QDialog):
         t = rep["totals"]
         s = self._sum_labels
         s["equity"].setText(f"{t['equity']:.2f} U")
+        eqb = rep.get("equity_baseline")
+        s["equity_baseline"].setText(f"{float(eqb):.2f} U" if isinstance(eqb, (int, float)) and eqb > 0 else "—")
+        period_pnl = rep.get("period_pnl_usdt")
+        if isinstance(period_pnl, (int, float)):
+            _set_signed(s["period_pnl"], float(period_pnl), "{:+.2f} U")
+        else:
+            s["period_pnl"].setText("—")
         _set_signed(s["trade_pnl"], t["trade_pnl"], "{:+.2f} U")
         _set_signed(s["realized"], t["realized"], "{:+.2f}")
         _set_signed(s["unrealized"], t["unrealized"], "{:+.2f}")

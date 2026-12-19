@@ -195,6 +195,16 @@ def _live_summary(cfg: Any) -> dict[str, Any]:
     env_name = "测试网" if getattr(cfg, "testnet", False) else "实盘"
     net_profit = trade_pnl - total_cost_usdt
     principal = float(getattr(cfg, "principal_usdt", 0.0) or 0.0)
+    eqb = None
+    period_pnl = None
+    try:
+        from pa_agent.util.pnl_reset import equity_baseline
+
+        eqb = equity_baseline()
+        if eqb is not None:
+            period_pnl = round(equity - eqb, 2)
+    except Exception:  # noqa: BLE001
+        pass
     return {
         "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
         "mode": f"{env_name}（近30日已实现+浮动）",
@@ -225,6 +235,8 @@ def _live_summary(cfg: Any) -> dict[str, Any]:
         },
         "net_profit_usdt": round(net_profit, 2),
         "return_pct": round(net_profit / principal * 100.0, 2) if principal > 0 else None,
+        "equity_baseline": eqb,
+        "period_pnl_usdt": period_pnl,
     }
 
 
@@ -347,7 +359,18 @@ def build_summary() -> dict[str, Any]:
         },
         "net_profit_usdt": round(_paper_net, 2),
         "return_pct": round(_paper_net / initial * 100.0, 2) if initial > 0 else None,
+        "equity_baseline": None,
+        "period_pnl_usdt": None,
     }
+    try:
+        from pa_agent.util.pnl_reset import equity_baseline
+
+        eqb = equity_baseline()
+        if eqb is not None:
+            summary["equity_baseline"] = eqb
+            summary["period_pnl_usdt"] = round(float(totals.get("equity", 0.0) or 0.0) - eqb, 2)
+    except Exception:  # noqa: BLE001
+        pass
     with _CACHE_LOCK:
         _CACHE = (now, summary)
     return summary

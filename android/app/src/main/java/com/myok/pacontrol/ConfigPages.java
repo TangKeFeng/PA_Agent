@@ -377,6 +377,10 @@ public class ConfigPages {
                 double realized = Pages.dbl(totals, "realized", 0);
                 double unrealized = Pages.dbl(totals, "unrealized", 0);
                 double maxDd = Pages.dbl(totals, "max_drawdown", 0);
+                boolean hasEqb = rep.has("equity_baseline") && !rep.isNull("equity_baseline");
+                double eqb = hasEqb ? Pages.dbl(rep, "equity_baseline", 0) : 0;
+                boolean hasPeriod = rep.has("period_pnl_usdt") && !rep.isNull("period_pnl_usdt");
+                double periodPnl = hasPeriod ? Pages.dbl(rep, "period_pnl_usdt", 0) : 0;
                 LinearLayout main = Ui.card(a);
                 JSONObject baseline = rep.optJSONObject("baseline");
                 String baseNote = baseline != null && !baseline.optString("reset_at", "").isEmpty()
@@ -385,6 +389,8 @@ public class ConfigPages {
                 String[][] cells = {
                         {"扣成本净利", Pages.fmtSigned(netProfit)},
                         {"总权益", Pages.money(Pages.dbl(totals, "equity", 0)) + " U"},
+                        {"本期盈亏", hasPeriod ? Pages.fmtSigned(periodPnl) + " U" : "—"},
+                        {"期初权益", eqb > 0 ? Pages.money(eqb) + " U" : "—"},
                         {"交易盈亏", Pages.fmtSigned(tradePnl)},
                         {"已实现", Pages.fmtSigned(realized)},
                         {"浮动盈亏", Pages.fmtSigned(unrealized)},
@@ -397,7 +403,8 @@ public class ConfigPages {
                         {"AI成本", Pages.money(Pages.dbl(cost, "total_cost_usdt", 0)) + " U"},
                 };
                 Pages.gridFields(a, main, cells, new int[]{
-                        Pages.tone(netProfit), 0, Pages.tone(tradePnl), Pages.tone(realized),
+                        Pages.tone(netProfit), 0, hasPeriod ? Pages.tone(periodPnl) : 0, 0,
+                        Pages.tone(tradePnl), Pages.tone(realized),
                         Pages.tone(unrealized), Pages.tone(maxDd),
                 });
                 c.addView(main);
