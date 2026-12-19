@@ -125,11 +125,16 @@ public class Pages {
         JSONObject cost = data.optJSONObject("cost");
         if (cost == null) cost = new JSONObject();
         double periodCostCny = dbl(cost, "total_cost_cny", 0);
+        double periodCostUsdt = dbl(cost, "total_cost_usdt", 0);
         double allCostCny = cost.has("all_total_cost_cny") ? dbl(cost, "all_total_cost_cny", 0) : periodCostCny;
-        double allCostUsdt = cost.has("all_total_cost_usdt") ? dbl(cost, "all_total_cost_usdt", 0) : dbl(cost, "total_cost_usdt", 0);
+        double allCostUsdt = cost.has("all_total_cost_usdt") ? dbl(cost, "all_total_cost_usdt", 0) : periodCostUsdt;
+        boolean hasPeriodNet = data.has("period_net_profit_usdt") && !data.isNull("period_net_profit_usdt");
+        double periodNet = hasPeriodNet ? dbl(data, "period_net_profit_usdt", 0)
+                : (hasPeriod ? periodPnl - periodCostUsdt : dbl(data, "net_profit_usdt", 0));
         int[] tones = {
                 tone(dbl(acc, "unrealized", 0)), tone(dbl(data, "net_profit_usdt", 0)), 0, 0,
-                tone(dbl(acc, "realized", 0)), 0, hasPeriod ? tone(periodPnl) : 0
+                tone(dbl(acc, "realized", 0)), 0, hasPeriod ? tone(periodPnl) : 0,
+                (hasPeriod || hasPeriodNet) ? tone(periodNet) : 0
         };
         gridFields(a, c,
                 new String[][]{
@@ -140,6 +145,7 @@ public class Pages {
                         {"已实现", fmtSigned(dbl(acc, "realized", 0))},
                         {"投入本金", money(principal) + " U"},
                         {"本期盈亏", hasPeriod ? fmtSigned(periodPnl) + " U" : "—"},
+                        {"本期净盈亏(扣AI成本)", (hasPeriod || hasPeriodNet) ? fmtSigned(periodNet) + " U" : "—"},
                 }, tones);
 
         LinearLayout posCard = Ui.card(a);

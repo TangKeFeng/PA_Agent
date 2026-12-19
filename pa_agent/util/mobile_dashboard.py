@@ -208,6 +208,9 @@ def _live_summary(cfg: Any) -> dict[str, Any]:
             display_equity = round(eqb + period_pnl, 2)
     except Exception:  # noqa: BLE001
         pass
+    period_net_profit = round(
+        (period_pnl if period_pnl is not None else trade_pnl) - total_cost_usdt, 2
+    )
     return {
         "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
         "mode": f"{env_name}（近30日已实现+浮动）",
@@ -242,6 +245,7 @@ def _live_summary(cfg: Any) -> dict[str, Any]:
             "all_total_cost_usdt": round(float(cost.get("all_total_cost_usdt", 0.0) or 0.0), 2),
         },
         "net_profit_usdt": round(net_profit, 2),
+        "period_net_profit_usdt": period_net_profit,
         "return_pct": round(net_profit / principal * 100.0, 2) if principal > 0 else None,
         "equity_baseline": eqb,
         "period_pnl_usdt": period_pnl,
@@ -278,6 +282,7 @@ def build_summary() -> dict[str, Any]:
                          "all_pa_cost_cny": 0, "all_se_cost_cny": 0,
                          "all_total_cost_cny": 0, "all_total_cost_usdt": 0},
                 "net_profit_usdt": 0,
+                "period_net_profit_usdt": None,
                 "return_pct": None,
             }
         with _CACHE_LOCK:
@@ -372,6 +377,7 @@ def build_summary() -> dict[str, Any]:
             "all_total_cost_usdt": round(float(cost.get("all_total_cost_usdt", 0.0) or 0.0), 2),
         },
         "net_profit_usdt": round(_paper_net, 2),
+        "period_net_profit_usdt": round(_paper_net, 2),
         "return_pct": round(_paper_net / initial * 100.0, 2) if initial > 0 else None,
         "equity_baseline": None,
         "period_pnl_usdt": None,
@@ -386,6 +392,7 @@ def build_summary() -> dict[str, Any]:
         if pbase is not None:
             pp = round(float(totals.get("equity", 0.0) or 0.0) - pbase, 2)
             summary["period_pnl_usdt"] = 0.0 if abs(pp) < 0.005 else pp
+            summary["period_net_profit_usdt"] = round(summary["period_pnl_usdt"] - total_cost_usdt, 2)
     except Exception:  # noqa: BLE001
         pass
     with _CACHE_LOCK:
@@ -432,6 +439,7 @@ th:first-child,td:first-child{text-align:left}
 <div class="kv"><div class="k">已实现</div><div class="v" id="realized">—</div></div>
 <div class="kv"><div class="k">余额 / 可用</div><div class="v" id="bal" style="font-size:12px">—</div></div>
 <div class="kv"><div class="k">AI成本 → 净利</div><div class="v" id="net" style="font-size:12px">—</div></div>
+<div class="kv"><div class="k">本期净盈亏(扣AI成本)</div><div class="v" id="period_net" style="font-size:12px">—</div></div>
 </div></div>
 <div class="card"><h2>当前持仓 (<span id="posn">0</span>)</h2><div id="pos"></div></div>
 <div class="card"><h2>当前挂单 (<span id="ordn">0</span>)</h2><div id="ord"></div></div>
@@ -471,6 +479,7 @@ function render(d){
  const r=document.getElementById('realized');r.textContent=fmt(a.realized);r.className='v '+cls(a.realized);
  document.getElementById('bal').textContent=money(a.balance)+' / '+money(a.available);
  const n=document.getElementById('net');n.textContent='¥'+d.cost.total_cost_cny+' → '+fmt(d.net_profit_usdt)+' U';n.className='v '+cls(d.net_profit_usdt);
+ const pn=document.getElementById('period_net');if(d.period_net_profit_usdt==null){pn.textContent='—';pn.className='v';}else{pn.textContent=fmt(d.period_net_profit_usdt)+' U';pn.className='v '+cls(d.period_net_profit_usdt);}
  const posRows=d.positions.map(p=>[short(p.symbol)+' <span class="tag">'+p.side+' '+p.leverage+'x</span>',p.qty,p.entry,p.mark,'<span class="'+cls(p.upnl)+'">'+fmt(p.upnl)+'</span>']);
  document.getElementById('posn').textContent=d.positions.length;
  document.getElementById('pos').innerHTML=table(['品种','数量','开仓','标记','浮盈'],posRows);

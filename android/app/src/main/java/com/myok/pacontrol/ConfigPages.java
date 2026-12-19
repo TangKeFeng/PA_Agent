@@ -382,8 +382,12 @@ public class ConfigPages {
                 boolean hasPeriod = rep.has("period_pnl_usdt") && !rep.isNull("period_pnl_usdt");
                 double periodPnl = hasPeriod ? Pages.dbl(rep, "period_pnl_usdt", 0) : 0;
                 double periodCostCny = Pages.dbl(cost, "total_cost_cny", 0);
+                double periodCostUsdt = Pages.dbl(cost, "total_cost_usdt", 0);
                 double allCostCny = cost.has("all_total_cost_cny") ? Pages.dbl(cost, "all_total_cost_cny", 0) : periodCostCny;
-                double allCostUsdt = cost.has("all_total_cost_usdt") ? Pages.dbl(cost, "all_total_cost_usdt", 0) : Pages.dbl(cost, "total_cost_usdt", 0);
+                double allCostUsdt = cost.has("all_total_cost_usdt") ? Pages.dbl(cost, "all_total_cost_usdt", 0) : periodCostUsdt;
+                boolean hasPeriodNet = rep.has("period_net_profit_usdt") && !rep.isNull("period_net_profit_usdt");
+                double periodNet = hasPeriodNet ? Pages.dbl(rep, "period_net_profit_usdt", 0)
+                        : (hasPeriod ? periodPnl - periodCostUsdt : netProfit);
                 LinearLayout main = Ui.card(a);
                 JSONObject baseline = rep.optJSONObject("baseline");
                 String baseNote = baseline != null && !baseline.optString("reset_at", "").isEmpty()
@@ -403,13 +407,16 @@ public class ConfigPages {
                         {"均盈", Pages.fmtSigned(Pages.dbl(totals, "avg_win", 0))},
                         {"均亏", Pages.fmtSigned(Pages.dbl(totals, "avg_loss", 0))},
                         {"盈亏比", totals.has("profit_factor") ? String.format(Locale.US, "%.2f", Pages.dbl(totals, "profit_factor", 0)) : "—"},
-                        {"本期AI成本", "¥" + Pages.money(periodCostCny) + " / " + Pages.money(Pages.dbl(cost, "total_cost_usdt", 0)) + " U"},
+                        {"本期AI成本", "¥" + Pages.money(periodCostCny) + " / " + Pages.money(periodCostUsdt) + " U"},
                         {"AI成本(累计)", "¥" + Pages.money(allCostCny) + " / " + Pages.money(allCostUsdt) + " U"},
+                        {"本期净盈亏(扣AI成本)", (hasPeriod || hasPeriodNet) ? Pages.fmtSigned(periodNet) + " U" : "—"},
                 };
                 Pages.gridFields(a, main, cells, new int[]{
                         Pages.tone(netProfit), 0, hasPeriod ? Pages.tone(periodPnl) : 0, 0,
                         Pages.tone(tradePnl), Pages.tone(realized),
                         Pages.tone(unrealized), Pages.tone(maxDd),
+                        0, 0, 0, 0, 0, 0, 0,
+                        (hasPeriod || hasPeriodNet) ? Pages.tone(periodNet) : 0,
                 });
                 c.addView(main);
 

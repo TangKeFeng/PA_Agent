@@ -649,6 +649,10 @@ def pnl_payload() -> dict[str, Any]:
                 rep["baseline"] = {}
                 rep["equity_baseline"] = None
                 rep["period_pnl_usdt"] = None
+            period_pnl_val = rep.get("period_pnl_usdt")
+            base_pnl = float(period_pnl_val) if isinstance(period_pnl_val, (int, float)) else trade_pnl
+            rep["period_cost_usdt"] = round(total_cost_usdt, 2)
+            rep["period_net_profit_usdt"] = round(base_pnl - total_cost_usdt, 2)
         return rep
     except Exception as exc:  # noqa: BLE001
         return {"available": False, "error": str(exc), "totals": {}, "per_symbol": [], "daily": [], "curve": [], "events": []}

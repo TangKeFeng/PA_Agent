@@ -114,6 +114,7 @@ class BinancePnlStatsDialog(QDialog):
             ("profit_factor", "盈亏比:"),
             ("ai_cost", "AI成本:"),
             ("net_profit", "扣成本净利:"),
+            ("period_net", "本期净盈亏(扣AI成本):"),
         ):
             row2.addWidget(QLabel(text))
             lbl = QLabel("—")
@@ -285,9 +286,12 @@ class BinancePnlStatsDialog(QDialog):
             s["ai_cost"].setText(f"¥{total_cny:.2f} ≈ {usdt:.2f} U")
             net = float(t["trade_pnl"]) - usdt
             _set_signed(s["net_profit"], net, "{:+.2f} U")
+            period_base = float(period_pnl) if isinstance(period_pnl, (int, float)) else float(t["trade_pnl"])
+            _set_signed(s["period_net"], period_base - usdt, "{:+.2f} U")
         else:
             s["ai_cost"].setText("—")
             s["net_profit"].setText("—")
+            s["period_net"].setText("—")
 
         self._draw_symbol_chart(rep["per_symbol"])
         self._draw_curve_chart(rep["curve"])
