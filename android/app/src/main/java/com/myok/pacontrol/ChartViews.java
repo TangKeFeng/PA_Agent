@@ -102,13 +102,19 @@ public class ChartViews {
     public static class BarChart extends View {
         private final List<Float> values;
         private final List<String> labels;
+        private final boolean showValues;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         public BarChart(Context ctx, List<Float> values, List<String> labels) {
+            this(ctx, values, labels, false);
+        }
+
+        public BarChart(Context ctx, List<Float> values, List<String> labels, boolean showValues) {
             super(ctx);
             this.values = values;
             this.labels = labels;
+            this.showValues = showValues;
             setLayerType(View.LAYER_TYPE_SOFTWARE, null);
         }
 
@@ -122,12 +128,12 @@ public class ChartViews {
                 textPaint.setColor(Ui.MUTED);
                 textPaint.setTextSize(Ui.dp(getContext(), 11));
                 textPaint.setTextAlign(Paint.Align.CENTER);
-                canvas.drawText("暂无每日盈亏数据", w / 2f, h / 2f, textPaint);
+                canvas.drawText("暂无图表数据", w / 2f, h / 2f, textPaint);
                 return;
             }
             float left = Ui.dp(getContext(), 8);
             float right = Ui.dp(getContext(), 8);
-            float top = Ui.dp(getContext(), 8);
+            float top = Ui.dp(getContext(), showValues ? 18 : 8);
             float bottom = Ui.dp(getContext(), 18);
             float plotW = w - left - right;
             float plotH = h - top - bottom;
@@ -151,16 +157,29 @@ public class ChartViews {
                 float x = left + slot * i + (slot - barW) / 2f;
                 float bh = plotH * Math.abs(v) / total;
                 p.setColor(v >= 0 ? Ui.GREEN : Ui.RED);
-                if (v >= 0) canvas.drawRect(x, zeroY - bh, x + barW, zeroY, p);
-                else canvas.drawRect(x, zeroY, x + barW, zeroY + bh, p);
+                float topY = v >= 0 ? zeroY - bh : zeroY;
+                float bottomY = v >= 0 ? zeroY : zeroY + bh;
+                canvas.drawRect(x, topY, x + barW, bottomY, p);
+                if (showValues && n <= 12) {
+                    textPaint.setColor(v >= 0 ? Ui.GREEN : Ui.RED);
+                    textPaint.setTextSize(Ui.dp(getContext(), 8));
+                    textPaint.setTextAlign(Paint.Align.CENTER);
+                    String valTxt = String.format(Locale.US, "%+.1f", v);
+                    float tx = left + slot * i + slot / 2f;
+                    float ty = v >= 0 ? topY - Ui.dp(getContext(), 3) : bottomY + Ui.dp(getContext(), 9);
+                    if (ty < Ui.dp(getContext(), 9)) ty = topY + Ui.dp(getContext(), 10);
+                    if (ty > h - Ui.dp(getContext(), 15)) ty = bottomY - Ui.dp(getContext(), 2);
+                    canvas.drawText(valTxt, tx, ty, textPaint);
+                }
             }
             textPaint.setColor(Ui.DIM);
             textPaint.setTextSize(Ui.dp(getContext(), 8));
             textPaint.setTextAlign(Paint.Align.CENTER);
-            int step = Math.max(1, n / 4);
+            int step = Math.max(1, n / 6);
             for (int i = 0; i < n; i += step) {
                 String lb = labels != null && i < labels.size() ? labels.get(i) : "";
-                if (lb.length() > 5) lb = lb.substring(5);
+                if (lb.matches("\\d{4}-\\d{2}-\\d{2}")) lb = lb.substring(5);
+                else if (lb.length() > 5) lb = lb.substring(0, 5);
                 float x = left + slot * i + slot / 2f;
                 canvas.drawText(lb, x, h - Ui.dp(getContext(), 5), textPaint);
             }

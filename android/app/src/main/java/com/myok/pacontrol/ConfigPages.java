@@ -370,23 +370,58 @@ public class ConfigPages {
                 }
                 JSONObject totals = rep.optJSONObject("totals");
                 if (totals == null) totals = new JSONObject();
+                JSONObject cost = rep.optJSONObject("cost");
+                if (cost == null) cost = new JSONObject();
+                double netProfit = Pages.dbl(rep, "net_profit_usdt", Pages.dbl(totals, "trade_pnl", 0));
+                double tradePnl = Pages.dbl(totals, "trade_pnl", 0);
+                double realized = Pages.dbl(totals, "realized", 0);
+                double unrealized = Pages.dbl(totals, "unrealized", 0);
+                double maxDd = Pages.dbl(totals, "max_drawdown", 0);
                 LinearLayout main = Ui.card(a);
                 main.addView(Ui.section(a, "汇总 · " + rep.optString("generated_at", "")));
-                double netProfit = Pages.dbl(rep, "net_profit_usdt", Pages.dbl(totals, "trade_pnl", 0));
                 String[][] cells = {
                         {"扣成本净利", Pages.fmtSigned(netProfit)},
-                        {"交易盈亏", Pages.fmtSigned(Pages.dbl(totals, "trade_pnl", 0))},
-                        {"已实现", Pages.fmtSigned(Pages.dbl(totals, "realized", 0))},
-                        {"浮动盈亏", Pages.fmtSigned(Pages.dbl(totals, "unrealized", 0))},
+                        {"总权益", Pages.money(Pages.dbl(totals, "equity", 0)) + " U"},
+                        {"交易盈亏", Pages.fmtSigned(tradePnl)},
+                        {"已实现", Pages.fmtSigned(realized)},
+                        {"浮动盈亏", Pages.fmtSigned(unrealized)},
+                        {"最大回撤", Pages.fmtSigned(maxDd)},
+                        {"平仓事件", String.valueOf(totals.optInt("events", 0)) + " 笔"},
                         {"胜率", totals.has("win_rate") ? String.format(Locale.US, "%.1f%%", Pages.dbl(totals, "win_rate", 0)) : "—"},
+                        {"均盈", Pages.fmtSigned(Pages.dbl(totals, "avg_win", 0))},
+                        {"均亏", Pages.fmtSigned(Pages.dbl(totals, "avg_loss", 0))},
                         {"盈亏比", totals.has("profit_factor") ? String.format(Locale.US, "%.2f", Pages.dbl(totals, "profit_factor", 0)) : "—"},
+                        {"AI成本", Pages.money(Pages.dbl(cost, "total_cost_usdt", 0)) + " U"},
                 };
-                Pages.gridFields(a, main, cells, new int[]{Pages.tone(netProfit), Pages.tone(Pages.dbl(totals, "trade_pnl", 0)), Pages.tone(Pages.dbl(totals, "realized", 0)), Pages.tone(Pages.dbl(totals, "unrealized", 0))});
+                Pages.gridFields(a, main, cells, new int[]{
+                        Pages.tone(netProfit), 0, Pages.tone(tradePnl), Pages.tone(realized),
+                        Pages.tone(unrealized), Pages.tone(maxDd),
+                });
                 c.addView(main);
 
-                // 资金曲线
+                // 1) 各币种盈亏
+                LinearLayout symChartCard = Ui.card(a);
+                symChartCard.addView(Ui.section(a, "各币种盈亏（已实现+浮动，USDT）"));
+                JSONArray per = rep.optJSONArray("per_symbol");
+                List<Float> symVals = new ArrayList<>();
+                List<String> symLabels = new ArrayList<>();
+                if (per != null) for (int i = 0; i < per.length(); i++) {
+                    JSONObject r = per.optJSONObject(i);
+                    if (r == null) continue;
+                    symVals.add((float) r.optDouble("total", 0));
+                    symLabels.add(Pages.shortSym(r.optString("symbol", "")));
+                }
+                if (symVals.isEmpty()) {
+                    symChartCard.addView(Ui.text(a, "暂无币种数据", 12, Ui.MUTED, false));
+                } else {
+                    ChartViews.BarChart symChart = new ChartViews.BarChart(a, symVals, symLabels, true);
+                    symChartCard.addView(symChart, new LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(a, 145)));
+                }
+                c.addView(symChartCard);
+
+                // 2) 累计已实现盈亏曲线
                 LinearLayout curveCard = Ui.card(a);
-                curveCard.addView(Ui.section(a, "资金曲线（累计已实现）"));
+                curveCard.addView(Ui.section(a, "累计已实现盈亏曲线（USDT）"));
                 JSONArray curve = rep.optJSONArray("curve");
                 List<Float> curveVals = new ArrayList<>();
                 if (curve != null) for (int i = 0; i < curve.length(); i++) {
@@ -394,13 +429,12 @@ public class ConfigPages {
                     if (pt != null) curveVals.add((float) pt.optDouble("cum", 0));
                 }
                 ChartViews.LineChart lineChart = new ChartViews.LineChart(a, curveVals);
-                LinearLayout.LayoutParams lineLp = new LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(a, 150));
-                curveCard.addView(lineChart, lineLp);
+                curveCard.addView(lineChart, new LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(a, 150)));
                 c.addView(curveCard);
 
-                // 每日盈亏
+                // 3) 每日已实现盈亏
                 LinearLayout dailyCard = Ui.card(a);
-                dailyCard.addView(Ui.section(a, "每日盈亏"));
+                dailyCard.addView(Ui.section(a, "每日已实现盈亏（USDT）"));
                 JSONArray daily = rep.optJSONArray("daily");
                 List<Float> dailyVals = new ArrayList<>();
                 List<String> dailyLabels = new ArrayList<>();
@@ -410,31 +444,66 @@ public class ConfigPages {
                     dailyVals.add((float) d.optDouble("pnl", 0));
                     dailyLabels.add(d.optString("day", ""));
                 }
-                ChartViews.BarChart barChart = new ChartViews.BarChart(a, dailyVals, dailyLabels);
-                LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(a, 120));
-                dailyCard.addView(barChart, barLp);
+                if (dailyVals.isEmpty()) {
+                    dailyCard.addView(Ui.text(a, "暂无每日盈亏数据", 12, Ui.MUTED, false));
+                } else {
+                    ChartViews.BarChart dailyChart = new ChartViews.BarChart(a, dailyVals, dailyLabels);
+                    dailyCard.addView(dailyChart, new LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(a, 120)));
+                }
                 c.addView(dailyCard);
 
+                // 4) 每笔平仓事件盈亏
+                LinearLayout evChartCard = Ui.card(a);
+                evChartCard.addView(Ui.section(a, "每笔平仓事件盈亏（USDT）"));
+                JSONArray evs = rep.optJSONArray("events");
+                int en = evs == null ? 0 : evs.length();
+                List<Float> evVals = new ArrayList<>();
+                List<String> evLabels = new ArrayList<>();
+                if (evs != null) for (int i = 0; i < en; i++) {
+                    JSONObject e = evs.optJSONObject(i);
+                    if (e == null) continue;
+                    evVals.add((float) e.optDouble("pnl", 0));
+                    evLabels.add(e.optString("symbol_short", e.optString("symbol", "")));
+                }
+                if (evVals.isEmpty()) {
+                    evChartCard.addView(Ui.text(a, "暂无平仓事件", 12, Ui.MUTED, false));
+                } else {
+                    ChartViews.BarChart evChart = new ChartViews.BarChart(a, evVals, evLabels);
+                    evChartCard.addView(evChart, new LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(a, 125)));
+                }
+                c.addView(evChartCard);
+
+                // 分币种明细
                 LinearLayout perCard = Ui.card(a);
-                perCard.addView(Ui.section(a, "分币种盈亏"));
-                JSONArray per = rep.optJSONArray("per_symbol");
+                perCard.addView(Ui.section(a, "各币种表现明细"));
                 if (per == null || per.length() == 0) perCard.addView(Ui.text(a, "暂无", 12, Ui.MUTED, false));
                 if (per != null) for (int i = 0; i < per.length(); i++) {
                     JSONObject r = per.optJSONObject(i);
                     if (r == null) continue;
+                    String sym = r.optString("symbol", "");
+                    double tot = Pages.dbl(r, "total", 0);
+                    LinearLayout box = Ui.v(a);
+                    box.setPadding(0, Ui.dp(a, 5), 0, Ui.dp(a, 5));
                     LinearLayout row = Ui.h(a);
-                    row.setPadding(0, Ui.dp(a, 4), 0, Ui.dp(a, 4));
-                    row.addView(Ui.text(a, r.optString("symbol", ""), 12, Ui.TEXT, true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.4f));
+                    row.addView(Ui.text(a, sym, 12, Ui.TEXT, true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f));
                     row.addView(Ui.text(a, Pages.fmtSigned(Pages.dbl(r, "realized", 0)), 11, Pages.tone(Pages.dbl(r, "realized", 0)), false), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                    row.addView(Ui.text(a, Pages.fmtSigned(Pages.dbl(r, "total", 0)), 11, Pages.tone(Pages.dbl(r, "total", 0)), true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                    perCard.addView(row);
+                    row.addView(Ui.text(a, Pages.fmtSigned(tot), 12, Pages.tone(tot), true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                    row.addView(Ui.text(a, r.has("win_rate") && !r.isNull("win_rate") ? String.format(Locale.US, "%.0f%%", Pages.dbl(r, "win_rate", 0)) : "—", 11, Ui.MUTED, false), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.7f));
+                    box.addView(row);
+                    double openQty = Pages.dbl(r, "open_qty", 0);
+                    String detail = "浮动 " + Pages.fmtSigned(Pages.dbl(r, "unrealized", 0))
+                            + " · 事件 " + r.optInt("events", 0)
+                            + " · 均盈 " + Pages.fmtSigned(Pages.dbl(r, "avg_win", 0))
+                            + " · 均亏 " + Pages.fmtSigned(Pages.dbl(r, "avg_loss", 0))
+                            + (openQty != 0 ? (" · 持仓 " + (openQty > 0 ? "多" : "空") + Math.abs(openQty)) : "");
+                    box.addView(Ui.text(a, detail, 9, Ui.MUTED, false));
+                    perCard.addView(box);
                 }
                 c.addView(perCard);
 
+                // 每笔事件列表
                 LinearLayout evCard = Ui.card(a);
-                evCard.addView(Ui.section(a, "每笔事件"));
-                JSONArray evs = rep.optJSONArray("events");
-                int en = evs == null ? 0 : evs.length();
+                evCard.addView(Ui.section(a, "每笔平仓事件明细 · " + en));
                 if (en == 0) evCard.addView(Ui.text(a, "暂无事件", 12, Ui.MUTED, false));
                 for (int i = Math.max(0, en - 30); i < en; i++) {
                     JSONObject e = evs.optJSONObject(i);
@@ -442,9 +511,9 @@ public class ConfigPages {
                     double pnl = Pages.dbl(e, "pnl", 0);
                     LinearLayout row = Ui.h(a);
                     row.setPadding(0, Ui.dp(a, 3), 0, Ui.dp(a, 3));
-                    row.addView(Ui.text(a, e.optString("time_str", ""), 10, Ui.MUTED, false), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f));
-                    row.addView(Ui.text(a, e.optString("symbol_short", e.optString("symbol", "")), 11, Ui.TEXT, false), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.8f));
-                    row.addView(Ui.text(a, Pages.fmtSigned(pnl), 11, Pages.tone(pnl), true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                    row.addView(Ui.text(a, e.optString("time_str", ""), 10, Ui.MUTED, false), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f));
+                    row.addView(Ui.text(a, e.optString("symbol_short", e.optString("symbol", "")), 11, Ui.TEXT, false), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f));
+                    row.addView(Ui.text(a, Pages.fmtSigned(pnl), 11, Pages.tone(pnl), true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f));
                     evCard.addView(row);
                 }
                 c.addView(evCard);
