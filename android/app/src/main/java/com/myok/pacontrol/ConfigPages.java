@@ -7,6 +7,7 @@ import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.Switch;
 import android.widget.TextView;
@@ -390,12 +391,10 @@ public class ConfigPages {
                         : (hasPeriod ? periodPnl - periodCostUsdt : netProfit);
                 JSONObject seInfo = rep.optJSONObject("self_evolving");
                 final String seSummary = seInfo != null ? seInfo.optString("summary", "") : "";
-                final String seTf = seInfo != null && !seInfo.optString("timeframe", "").isEmpty()
-                        ? seInfo.optString("timeframe", "15m") : "15m";
                 String resetMsgBase = "输入期初权益 / 投入本金（USDT），会把该值作为期初权益并同步投入本金，本期盈亏从 0 开始重新统计。实盘不删除币安历史；模拟盘会重置模拟账户；AI 成本从当前值重新累计。";
                 final String resetMsg = seSummary.isEmpty() ? resetMsgBase
                         : resetMsgBase + "\n\n当前 SE 市场：" + seSummary
-                        + "\n勾选重置时会把白名单币种按 " + seTf + " 周期同步到 SE，缺失自动补充。";
+                        + "\n勾选重置后可在下方逐币种选择同步周期（已有则保留，缺失则添加）。";
                 LinearLayout main = Ui.card(a);
                 JSONObject baseline = rep.optJSONObject("baseline");
                 String baseNote = baseline != null && !baseline.optString("reset_at", "").isEmpty()
@@ -549,17 +548,58 @@ public class ConfigPages {
                 Button resetBtn = Ui.btn(a, "重置盈亏记录（可设期初权益）", 2);
                 resetBtn.setOnClickListener(v -> {
                     final EditText baseInput = Ui.numberInput(a, "输入期初权益/投入本金，如 500", "500");
-                    final Switch resetSe = Ui.switchView(a, "同时重置 Self-Evolving（重启并同步白名单/周期）", false);
+                    final Switch resetSe = Ui.switchView(a, "同时重置 Self-Evolving（重启并按下方选择同步）", false);
                     LinearLayout wrap = Ui.v(a);
                     int pad = Ui.dp(a, 8);
                     wrap.setPadding(pad, 0, pad, 0);
                     wrap.addView(baseInput);
                     wrap.addView(resetSe);
-                    wrap.addView(Ui.text(a, "勾选会归档 SE 当前局、清空桥接并重启，同时补齐白名单币种/周期；不会平掉交易所持仓/挂单。", 10, Ui.MUTED, false));
+                    wrap.addView(Ui.text(a, "勾选会归档 SE 当前局、清空桥接并重启；不会平掉交易所持仓/挂单。", 10, Ui.MUTED, false));
+                    final List<String> tfOptions = Arrays.asList("1m", "5m", "15m", "30m", "1h", "4h");
+                    final List<String> seSyms = new ArrayList<>();
+                    final List<Switch> seSwitches = new ArrayList<>();
+                    final List<Spinner> seSpinners = new ArrayList<>();
+                    if (seInfo != null) {
+                        wrap.addView(Ui.text(a, "白名单币种同步（勾选并选择周期；已有保留，缺失添加）：", 10, Ui.MUTED, true));
+                        JSONArray wl = seInfo.optJSONArray("whitelist");
+                        JSONArray mk = seInfo.optJSONArray("markets");
+                        String defaultTf = seInfo.optString("timeframe", "15m");
+                        int wn = wl == null ? 0 : wl.length();
+                        for (int i = 0; i < wn; i++) {
+                            String sym = wl.optString(i, "").trim().toUpperCase(Locale.US);
+                            if (sym.isEmpty()) continue;
+                            String curTf = defaultTf;
+                            if (mk != null) {
+                                for (int j = 0; j < mk.length(); j++) {
+                                    JSONObject m = mk.optJSONObject(j);
+                                    if (m == null) continue;
+                                    if (sym.equals(m.optString("symbol", "").toUpperCase(Locale.US))) {
+                                        curTf = m.optString("interval", defaultTf);
+                                        break;
+                                    }
+                                }
+                            }
+                            LinearLayout row = Ui.h(a);
+                            Switch sw = Ui.switchView(a, sym, true);
+                            row.addView(sw, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.4f));
+                            Spinner sp = Ui.spinner(a, tfOptions);
+                            int idx = tfOptions.indexOf(curTf);
+                            if (idx < 0) idx = tfOptions.indexOf(defaultTf);
+                            if (idx < 0) idx = tfOptions.indexOf("15m");
+                            sp.setSelection(Math.max(0, idx));
+                            row.addView(sp, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                            wrap.addView(row);
+                            seSyms.add(sym);
+                            seSwitches.add(sw);
+                            seSpinners.add(sp);
+                        }
+                    }
+                    ScrollView scroll = new ScrollView(a);
+                    scroll.addView(wrap);
                     new AlertDialog.Builder(a)
                             .setTitle("重置盈亏记录")
                             .setMessage(resetMsg)
-                            .setView(wrap)
+                            .setView(scroll)
                             .setNegativeButton("取消", null)
                             .setPositiveButton("确认重置", (d, w) -> {
                                 double val;
@@ -579,6 +619,18 @@ public class ConfigPages {
                                     body.put("equity_baseline", val);
                                     body.put("reset_self_evolving", resetSe.isChecked());
                                     body.put("confirm", true);
+                                    if (resetSe.isChecked()) {
+                                        JSONArray seSel = new JSONArray();
+                                        for (int i = 0; i < seSyms.size(); i++) {
+                                            if (!seSwitches.get(i).isChecked()) continue;
+                                            int pos = seSpinners.get(i).getSelectedItemPosition();
+                                            JSONObject o = new JSONObject();
+                                            o.put("symbol", seSyms.get(i));
+                                            o.put("interval", tfOptions.get(Math.max(0, pos)));
+                                            seSel.put(o);
+                                        }
+                                        body.put("self_evolving_markets", seSel);
+                                    }
                                 } catch (Exception ignored) {
                                 }
                                 a.apiPost("/api/pnl/reset", body, new ApiClient.Callback() {

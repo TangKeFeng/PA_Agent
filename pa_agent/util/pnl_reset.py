@@ -57,6 +57,7 @@ def reset_pnl(
     path: Path | None = None,
     equity_baseline_override: float | None = None,
     reset_self_evolving: bool = False,
+    self_evolving_markets: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """记录当前时间为新统计起点；模拟盘同时清空本地模拟账户。"""
     from pa_agent.config.paths import SETTINGS_JSON_PATH
@@ -120,7 +121,10 @@ def reset_pnl(
         try:
             from pa_agent.util import se_control
 
-            se_result = se_control.reset_self_evolving(restart_if_running=True)
+            se_result = se_control.reset_self_evolving(
+                restart_if_running=True,
+                markets=self_evolving_markets,
+            )
             msg += f"；{se_result.get('message', 'Self-Evolving 已重置')}"
         except Exception as exc:  # noqa: BLE001
             se_result = {"ok": False, "message": f"Self-Evolving 重置失败：{exc}"}

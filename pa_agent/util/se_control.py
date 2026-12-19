@@ -278,40 +278,55 @@ def self_evolving_markets_info() -> dict[str, Any]:
     }
 
 
-def sync_self_evolving_markets() -> dict[str, Any]:
-    """确保白名单币种按当前分析周期存在于 SE；返回 SE 市场回显与补充结果。"""
+def sync_self_evolving_markets(targets: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """确保指定/白名单币种按所选周期存在于 SE；返回 SE 市场回显与补充结果。"""
     symbols, iv = _sync_targets()
+    if targets:
+        pairs: list[tuple[str, str]] = []
+        for item in targets:
+            if not isinstance(item, dict):
+                continue
+            sym = str(item.get("symbol") or "").strip().upper()
+            tfs = str(item.get("interval") or item.get("timeframe") or "").strip()
+            if tfs not in SUPPORTED_INTERVALS:
+                tfs = iv
+            if sym and (sym, tfs) not in pairs:
+                pairs.append((sym, tfs))
+        if pairs:
+            symbols = list(dict.fromkeys(sym for sym, _ in pairs))
+    else:
+        pairs = [(sym, iv) for sym in symbols]
     before = list_self_evolving_markets()
     existing = {
         (str(m.get("symbol") or "").upper(), str(m.get("interval") or ""))
         for m in before
         if str(m.get("source") or "binance") == "binance"
     }
-    missing = [sym for sym in symbols if (sym, iv) not in existing]
+    missing = [p for p in pairs if p not in existing]
     added: list[dict[str, str]] = []
     errors: list[str] = []
     if missing and port_open():
-        for sym in missing:
+        for sym, tfs in missing:
             res = None
             for attempt in range(3):
                 try:
                     res = _http_json(
                         f"http://127.0.0.1:{SE_PORT}/api/markets", method="POST",
-                        body={"source": "binance", "symbols": [sym], "intervals": [iv]},
+                        body={"source": "binance", "symbols": [sym], "intervals": [tfs]},
                         timeout=10.0,
                     )
                     break
                 except Exception as exc:  # noqa: BLE001
                     if attempt == 2:
-                        errors.append(f"{sym}: {exc}")
+                        errors.append(f"{sym} {tfs}: {exc}")
                     else:
                         time.sleep(0.5)
             if isinstance(res, dict):
                 if res.get("ok"):
                     if int(res.get("added") or 0) > 0:
-                        added.append({"symbol": sym, "interval": iv})
+                        added.append({"symbol": sym, "interval": tfs})
                 else:
-                    errors.append(f"{sym}: {res.get('error', '添加失败')}")
+                    errors.append(f"{sym} {tfs}: {res.get('error', '添加失败')}")
     elif missing:
         try:
             data = json.loads(MULTI_SETTINGS.read_text(encoding="utf-8-sig"))
@@ -321,15 +336,15 @@ def sync_self_evolving_markets() -> dict[str, Any]:
                 (str(r.get("symbol") or "").upper(), str(r.get("interval") or ""))
                 for r in rows if isinstance(r, dict)
             }
-            for sym in missing:
-                if (sym, iv) in cur_existing:
+            for sym, tfs in missing:
+                if (sym, tfs) in cur_existing:
                     continue
                 mid = f"m{next_id}"
                 next_id += 1
                 rows.append({"id": mid, "paused": False, "source": "binance",
-                             "symbol": sym, "interval": iv})
-                cur_existing.add((sym, iv))
-                added.append({"symbol": sym, "interval": iv})
+                             "symbol": sym, "interval": tfs})
+                cur_existing.add((sym, tfs))
+                added.append({"symbol": sym, "interval": tfs})
             if added:
                 data["next_id"] = next_id
                 tmp = MULTI_SETTINGS.with_suffix(".json.tmp")
@@ -342,7 +357,7 @@ def sync_self_evolving_markets() -> dict[str, Any]:
         after = before
     msg = "SE 市场：" + _market_summary(after)
     if added:
-        msg += "；已按白名单补充：" + "、".join(f"{a['symbol']} {a['interval']}" for a in added)
+        msg += "；已补充：" + "、".join(f"{a['symbol']} {a['interval']}" for a in added)
     if errors:
         msg += "；未补充：" + "；".join(errors)
     return {
@@ -352,13 +367,17 @@ def sync_self_evolving_markets() -> dict[str, Any]:
         "before": before,
         "added": added,
         "errors": errors,
+        "matrix": [{"symbol": sym, "interval": tfs} for sym, tfs in pairs],
         "whitelist": symbols,
         "timeframe": iv,
         "summary": _market_summary(after),
     }
 
 
-def reset_self_evolving(*, restart_if_running: bool = True, tag: str = "reset") -> dict[str, Any]:
+def reset_self_evolving(
+    *, restart_if_running: bool = True, tag: str = "reset",
+    markets: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     """归档 Self-Evolving 当前局/桥接状态并重启服务；不平掉交易所实际持仓。"""
     was_running = port_open()
     if was_running:
@@ -374,7 +393,7 @@ def reset_self_evolving(*, restart_if_running: bool = True, tag: str = "reset") 
     if was_running and restart_if_running:
         start_res = start_self_evolving()
         restarted = bool(start_res.get("ok"))
-    sync_res = sync_self_evolving_markets()
+    sync_res = sync_self_evolving_markets(markets)
     msg = "Self-Evolving 旧局已归档"
     if moved:
         msg += f"（{len(moved)} 项）"

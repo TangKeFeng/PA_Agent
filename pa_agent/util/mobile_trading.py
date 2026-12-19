@@ -273,9 +273,19 @@ def reset_pnl_records(body: dict[str, Any] | None = None) -> dict[str, Any]:
     reset_se = body.get("reset_self_evolving") is True or str(
         body.get("reset_self_evolving", "")
     ).strip().lower() in ("1", "true", "yes", "on")
+    se_markets = body.get("self_evolving_markets", body.get("se_markets"))
+    if not isinstance(se_markets, list):
+        se_markets = None
+    else:
+        se_markets = [
+            {"symbol": str(x.get("symbol") or ""), "interval": str(x.get("interval") or "")}
+            for x in se_markets
+            if isinstance(x, dict) and str(x.get("symbol") or "").strip()
+        ] or None
     return pnl_reset.reset_pnl(
         equity_baseline_override=override,
         reset_self_evolving=reset_se,
+        self_evolving_markets=se_markets,
     )
 
 

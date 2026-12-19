@@ -9,6 +9,7 @@ from PyQt6.QtCore import QObject, QTimer, Qt, pyqtSignal
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QDialog,
     QDialogButtonBox,
     QDoubleSpinBox,
@@ -183,21 +184,46 @@ class BinancePnlStatsDialog(QDialog):
         spin.setValue(default_base)
         form.addRow("期初权益 / 投入本金（USDT）：", spin)
         lay.addLayout(form)
+        se_targets: list[tuple[str, QCheckBox, QComboBox]] = []
         try:
             from pa_agent.util import se_control
 
             se_info = se_control.self_evolving_markets_info()
-            se_text = (
-                "当前 Self-Evolving 市场：" + str(se_info.get("summary", "无"))
-                + "\n重置时将确保白名单币种按当前分析周期（" + str(se_info.get("timeframe", "15m"))
-                + "）加入 SE，缺失自动补充。"
-            )
-            se_label = QLabel(se_text)
+            se_label = QLabel("当前 Self-Evolving 市场：" + str(se_info.get("summary", "无")))
             se_label.setWordWrap(True)
             lay.addWidget(se_label)
+            markets = se_info.get("markets") or []
+            by_sym: dict[str, str] = {}
+            for m in markets:
+                if isinstance(m, dict):
+                    sym = str(m.get("symbol") or "").upper()
+                    if sym and (sym not in by_sym or m.get("active")):
+                        by_sym[sym] = str(m.get("interval") or se_info.get("timeframe", "15m"))
+            whitelist = [str(x).upper() for x in (se_info.get("whitelist") or []) if str(x).strip()]
+            default_tf = str(se_info.get("timeframe", "15m"))
+            if whitelist:
+                hint = QLabel("白名单币种同步（勾选后写入 SE；已有该币种/周期则保留，缺失则添加）：")
+                hint.setWordWrap(True)
+                lay.addWidget(hint)
+                grid = QVBoxLayout()
+                for sym in whitelist:
+                    row = QHBoxLayout()
+                    cb = QCheckBox(sym)
+                    cb.setChecked(True)
+                    combo = QComboBox()
+                    combo.addItems(["1m", "5m", "15m", "30m", "1h", "4h"])
+                    cur_tf = by_sym.get(sym, default_tf)
+                    if combo.findText(cur_tf) >= 0:
+                        combo.setCurrentText(cur_tf)
+                    row.addWidget(cb)
+                    row.addWidget(combo)
+                    row.addStretch(1)
+                    grid.addLayout(row)
+                    se_targets.append((sym, cb, combo))
+                lay.addLayout(grid)
         except Exception:  # noqa: BLE001
             pass
-        se_check = QCheckBox("同时重置 Self-Evolving（归档当前局并重启，并同步白名单币种/周期，不平掉交易所持仓/订单）")
+        se_check = QCheckBox("同时重置 Self-Evolving（归档当前局并重启，并同步所选币种/周期，不平掉交易所持仓/订单）")
         se_check.setChecked(False)
         lay.addWidget(se_check)
         box = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
@@ -210,12 +236,20 @@ class BinancePnlStatsDialog(QDialog):
             return
         val = float(spin.value())
         reset_se = se_check.isChecked()
+        selections = [
+            {"symbol": sym, "interval": combo.currentText()}
+            for sym, cb, combo in se_targets if cb.isChecked()
+        ]
         lines = [
             f"期初权益与投入本金设为 {val:.2f} U，本期盈亏从 0 开始重算。",
             "实盘不删除币安历史；模拟盘会同时重置模拟账户；AI 成本从当前值重新累计。",
         ]
         if reset_se:
-            lines.append("同时重置 Self-Evolving：会归档当前局、清空桥接状态并重启服务，自动补齐白名单币种/周期到 SE；不会平掉交易所实际持仓/挂单。")
+            sel_text = "、".join(f"{x['symbol']} {x['interval']}" for x in selections) or "无"
+            lines.append(
+                "同时重置 Self-Evolving：会归档当前局、清空桥接状态并重启服务；"
+                f"同步所选市场：{sel_text}；不会平掉交易所实际持仓/挂单。"
+            )
         lines.append("")
         lines.append("确定吗？")
         ans = QMessageBox.question(
@@ -237,6 +271,7 @@ class BinancePnlStatsDialog(QDialog):
             res = pnl_reset.reset_pnl(
                 equity_baseline_override=float(val),
                 reset_self_evolving=reset_se,
+                self_evolving_markets=selections if reset_se else None,
             )
             QMessageBox.information(self, "重置完成", res.get("message", "已重置"))
         except Exception as exc:  # noqa: BLE001
