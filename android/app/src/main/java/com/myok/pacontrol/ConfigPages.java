@@ -378,7 +378,10 @@ public class ConfigPages {
                 double unrealized = Pages.dbl(totals, "unrealized", 0);
                 double maxDd = Pages.dbl(totals, "max_drawdown", 0);
                 LinearLayout main = Ui.card(a);
-                main.addView(Ui.section(a, "汇总 · " + rep.optString("generated_at", "")));
+                JSONObject baseline = rep.optJSONObject("baseline");
+                String baseNote = baseline != null && !baseline.optString("reset_at", "").isEmpty()
+                        ? " · 统计起点 " + baseline.optString("reset_at", "") : "";
+                main.addView(Ui.section(a, "汇总 · " + rep.optString("generated_at", "") + baseNote));
                 String[][] cells = {
                         {"扣成本净利", Pages.fmtSigned(netProfit)},
                         {"总权益", Pages.money(Pages.dbl(totals, "equity", 0)) + " U"},
@@ -517,6 +520,17 @@ public class ConfigPages {
                     evCard.addView(row);
                 }
                 c.addView(evCard);
+                Button resetBtn = Ui.btn(a, "重置盈亏记录", 2);
+                resetBtn.setOnClickListener(v -> a.confirm(
+                        "确认重置盈亏记录",
+                        "将把当前时间设为新统计起点：实盘不删除币安历史，旧记录不再计入；模拟盘会同时重置模拟账户；AI 成本从当前值重新累计。确定吗？",
+                        () -> {
+                            JSONObject body = new JSONObject();
+                            Pages.postAction(a, "/api/pnl/reset", body, "盈亏记录已重置", () -> a.openSubpage("pnl"));
+                        }));
+                LinearLayout.LayoutParams rlp = Ui.matchParams(a, 8);
+                rlp.topMargin = Ui.dp(a, 8);
+                c.addView(resetBtn, rlp);
             }
             @Override public void onError(String error) {
                 showError(a, c, error);

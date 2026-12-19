@@ -13,6 +13,7 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QMessageBox,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
@@ -75,6 +76,9 @@ class BinancePnlStatsDialog(QDialog):
         self._status_label = QLabel("")
         self._status_label.setStyleSheet(f"color: {_MUTED};")
         top.addWidget(self._status_label)
+        self._reset_btn = QPushButton("重置盈亏记录")
+        self._reset_btn.clicked.connect(self._on_reset_pnl)
+        top.addWidget(self._reset_btn)
         self._refresh_btn = QPushButton("刷新")
         self._refresh_btn.clicked.connect(lambda: self._refresh(silent=False))
         top.addWidget(self._refresh_btn)
@@ -148,6 +152,29 @@ class BinancePnlStatsDialog(QDialog):
         root.addLayout(bottom)
 
     # ── data loading ──────────────────────────────────────────────────────────
+
+    def _on_reset_pnl(self) -> None:
+        ans = QMessageBox.question(
+            self,
+            "重置盈亏记录",
+            "将把当前时间设为新的盈亏统计起点：\n"
+            "• 实盘：不删除币安历史成交，旧记录不再计入本统计；\n"
+            "• 模拟盘：同时重置模拟账户与旧记录；\n"
+            "• AI 成本也会从当前值重新累计。\n\n确定重置吗？",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if ans != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            from pa_agent.util import pnl_reset
+
+            res = pnl_reset.reset_pnl()
+            QMessageBox.information(self, "重置完成", res.get("message", "已重置"))
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.warning(self, "重置失败", str(exc))
+            return
+        self._refresh(silent=False)
 
     def _refresh(self, *, silent: bool) -> None:
         if self._busy:

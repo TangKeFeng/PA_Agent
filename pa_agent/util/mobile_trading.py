@@ -243,6 +243,12 @@ def update_email_settings(body: dict[str, Any]) -> dict[str, Any]:
     return email_public(settings)
 
 
+def reset_pnl_records() -> dict[str, Any]:
+    from pa_agent.util import pnl_reset
+
+    return pnl_reset.reset_pnl()
+
+
 def send_email_test() -> dict[str, Any]:
     from pa_agent.notify.email_notifier import send_test_email
 
@@ -583,6 +589,12 @@ def pnl_payload() -> dict[str, Any]:
             rep["net_profit_usdt"] = round(trade_pnl - total_cost_usdt, 2)
             principal = float(getattr(cfg, "principal_usdt", 0.0) or 0.0)
             rep["return_pct"] = round(rep["net_profit_usdt"] / principal * 100.0, 2) if principal > 0 else None
+            try:
+                from pa_agent.util.pnl_reset import load_baseline
+
+                rep["baseline"] = load_baseline()
+            except Exception:  # noqa: BLE001
+                rep["baseline"] = {}
         return rep
     except Exception as exc:  # noqa: BLE001
         return {"available": False, "error": str(exc), "totals": {}, "per_symbol": [], "daily": [], "curve": [], "events": []}

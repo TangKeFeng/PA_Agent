@@ -627,7 +627,7 @@ class _Handler(BaseHTTPRequestHandler):
             confirm_required = path in (
                 "/api/order/cancel", "/api/position/close", "/api/emergency_close",
                 "/api/order/manual", "/api/trade/modify", "/api/env/switch", "/api/se/stop",
-                "/api/paper/reset", "/api/order/from_analysis",
+                "/api/paper/reset", "/api/order/from_analysis", "/api/pnl/reset",
             )
             if confirm_required and body.get("confirm") is not True:
                 raise ValueError("该操作需要二次确认（confirm=true）")
@@ -685,6 +685,10 @@ class _Handler(BaseHTTPRequestHandler):
                 self._send_json(200, res)
             elif path == "/api/paper/reset":
                 res = mt.reset_paper(body.get("initial_balance"))
+                _invalidate_summary_cache()
+                self._send_json(200, res)
+            elif path == "/api/pnl/reset":
+                res = mt.reset_pnl_records()
                 _invalidate_summary_cache()
                 self._send_json(200, res)
             elif path == "/api/order/from_analysis":

@@ -31,7 +31,13 @@ def fetch_whitelist_income(
 ) -> list[dict[str, Any]]:
     """Synthetic income rows (REALIZED_PNL / COMMISSION) for this system's pa- orders only."""
     syms = tuple(sorted({str(s).strip().upper() for s in (whitelist or []) if str(s).strip()}))
-    key = (str(getattr(client, "_base", "")), syms, int(days))
+    try:
+        from pa_agent.util.pnl_reset import reset_at_ms as _reset_at_ms
+
+        baseline_ms = int(_reset_at_ms() or 0)
+    except Exception:  # noqa: BLE001
+        baseline_ms = 0
+    key = (str(getattr(client, "_base", "")), syms, int(days), baseline_ms)
     now = time.time()
     with _INCOME_CACHE_LOCK:
         cached = _INCOME_CACHE.get(key)
@@ -124,6 +130,8 @@ def fetch_whitelist_income(
         if cached is not None:
             return cached[1]
         raise
+    if baseline_ms > 0:
+        rows = [r for r in rows if int(r.get("time") or 0) >= baseline_ms]
     with _INCOME_CACHE_LOCK:
         _INCOME_CACHE[key] = (now, rows)
     return rows

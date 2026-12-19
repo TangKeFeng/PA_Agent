@@ -147,16 +147,29 @@ def self_evolving_summary() -> dict[str, Any]:
                 "completion_tokens": 0, "cost_cny": 0.0, "legacy_cost_cny": 0.0}
 
 
+def _baseline_costs() -> tuple[float, float]:
+    try:
+        from pa_agent.util.pnl_reset import load_baseline
+
+        b = load_baseline()
+        return max(0.0, float(b.get("pa_cost_cny", 0.0) or 0.0)), max(0.0, float(b.get("se_cost_cny", 0.0) or 0.0))
+    except Exception:  # noqa: BLE001
+        return 0.0, 0.0
+
+
 def cost_summary() -> dict[str, Any]:
-    """Combined AI token cost: PA Agent records + Self-Evolving ledger."""
+    """Combined AI token cost: PA Agent records + Self-Evolving ledger (since PnL reset baseline)."""
     pa = report()
     se = self_evolving_summary()
-    total_cny = float(pa["cost_cny"]) + float(se["cost_cny"])
+    base_pa, base_se = _baseline_costs()
+    pa_cost = max(0.0, float(pa["cost_cny"]) - base_pa)
+    se_cost = max(0.0, float(se["cost_cny"]) - base_se)
+    total_cny = pa_cost + se_cost
     return {
-        "pa_cost_cny": float(pa["cost_cny"]),
+        "pa_cost_cny": round(pa_cost, 4),
         "pa_records": int(pa["records"]),
         "pa_total_tokens": int(pa["total_tokens"]),
-        "se_cost_cny": float(se["cost_cny"]),
+        "se_cost_cny": round(se_cost, 4),
         "se_calls": int(se["calls"]),
         "se_total_tokens": int(se["prompt_tokens"]) + int(se["completion_tokens"]),
         "se_available": bool(se["available"]),
