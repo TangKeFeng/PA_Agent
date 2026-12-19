@@ -158,15 +158,15 @@ class BinancePnlStatsDialog(QDialog):
 
     def _on_reset_pnl(self) -> None:
         try:
-            from pa_agent.util.pnl_reset import load_baseline
-
-            default_base = float(load_baseline().get("equity_baseline") or 500.0)
+            default_base = float(getattr(self._settings.binance_trading, "principal_usdt", 0.0) or 500.0)
+            if default_base <= 0:
+                default_base = 500.0
         except Exception:  # noqa: BLE001
             default_base = 500.0
         val, ok = QInputDialog.getDouble(
             self,
             "重置盈亏记录",
-            "期初权益 / 投入本金（USDT）：\n将把当前时间设为新统计起点；实盘不删除币安历史成交，旧记录不再计入。",
+            "投入本金（USDT）：\n将以当前实际总权益为「期初权益」重新统计（本期盈亏从 0 开始），并把投入本金设为该值。\n实盘不删除币安历史成交，旧记录不再计入。",
             default_base,
             0.01,
             1_000_000_000.0,
@@ -177,7 +177,7 @@ class BinancePnlStatsDialog(QDialog):
         ans = QMessageBox.question(
             self,
             "确认重置",
-            f"将按 {val:.2f} U 期初权益重新统计盈亏，并把投入本金同步设为 {val:.2f} U。\n"
+            f"投入本金设为 {val:.2f} U，期初权益取当前实际总权益（本期盈亏从 0 开始）。\n"
             "实盘不删除币安历史；模拟盘会同时重置模拟账户；AI 成本从当前值重新累计。\n\n确定吗？",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
@@ -191,7 +191,7 @@ class BinancePnlStatsDialog(QDialog):
 
             self._settings.binance_trading.principal_usdt = float(val)
             save_settings(self._settings, SETTINGS_JSON_PATH)
-            res = pnl_reset.reset_pnl(equity_baseline_override=float(val))
+            res = pnl_reset.reset_pnl()
             QMessageBox.information(self, "重置完成", res.get("message", "已重置"))
         except Exception as exc:  # noqa: BLE001
             QMessageBox.warning(self, "重置失败", str(exc))
