@@ -627,6 +627,10 @@ def pnl_payload() -> dict[str, Any]:
                 "pa_cost_cny": round(float(cost.get("pa_cost_cny", 0.0) or 0.0), 2),
                 "se_cost_cny": round(float(cost.get("se_cost_cny", 0.0) or 0.0), 2),
                 "usdcny_rate": cost.get("usdcny_rate", 7.2),
+                "all_pa_cost_cny": round(float(cost.get("all_pa_cost_cny", 0.0) or 0.0), 2),
+                "all_se_cost_cny": round(float(cost.get("all_se_cost_cny", 0.0) or 0.0), 2),
+                "all_total_cost_cny": round(float(cost.get("all_total_cost_cny", 0.0) or 0.0), 2),
+                "all_total_cost_usdt": round(float(cost.get("all_total_cost_usdt", 0.0) or 0.0), 2),
             }
             rep["net_profit_usdt"] = round(trade_pnl - total_cost_usdt, 2)
             principal = float(getattr(cfg, "principal_usdt", 0.0) or 0.0)

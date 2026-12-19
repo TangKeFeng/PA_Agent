@@ -158,13 +158,16 @@ def _baseline_costs() -> tuple[float, float]:
 
 
 def cost_summary() -> dict[str, Any]:
-    """Combined AI token cost: PA Agent records + Self-Evolving ledger (since PnL reset baseline)."""
+    """Combined AI token cost: period (since PnL reset) + all-time cumulative."""
     pa = report()
     se = self_evolving_summary()
     base_pa, base_se = _baseline_costs()
-    pa_cost = max(0.0, float(pa["cost_cny"]) - base_pa)
-    se_cost = max(0.0, float(se["cost_cny"]) - base_se)
+    raw_pa = float(pa["cost_cny"])
+    raw_se = float(se["cost_cny"])
+    pa_cost = max(0.0, raw_pa - base_pa)
+    se_cost = max(0.0, raw_se - base_se)
     total_cny = pa_cost + se_cost
+    all_cny = raw_pa + raw_se
     return {
         "pa_cost_cny": round(pa_cost, 4),
         "pa_records": int(pa["records"]),
@@ -176,6 +179,10 @@ def cost_summary() -> dict[str, Any]:
         "total_cost_cny": round(total_cny, 4),
         "usdcny_rate": USDCNY_RATE,
         "total_cost_usdt": round(total_cny / USDCNY_RATE, 4),
+        "all_pa_cost_cny": round(raw_pa, 4),
+        "all_se_cost_cny": round(raw_se, 4),
+        "all_total_cost_cny": round(all_cny, 4),
+        "all_total_cost_usdt": round(all_cny / USDCNY_RATE, 4),
     }
 
 

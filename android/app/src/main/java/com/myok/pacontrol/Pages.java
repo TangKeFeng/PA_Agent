@@ -122,11 +122,21 @@ public class Pages {
         main.addView(Ui.text(a, baseTxt, 11, hasPeriod ? tone(periodPnl) : Ui.MUTED, true));
         c.addView(main);
 
-        int[] tones = {tone(dbl(acc, "unrealized", 0)), tone(dbl(data, "net_profit_usdt", 0)), hasPeriod ? tone(periodPnl) : 0};
+        JSONObject cost = data.optJSONObject("cost");
+        if (cost == null) cost = new JSONObject();
+        double periodCostCny = dbl(cost, "total_cost_cny", 0);
+        double allCostCny = cost.has("all_total_cost_cny") ? dbl(cost, "all_total_cost_cny", 0) : periodCostCny;
+        double allCostUsdt = cost.has("all_total_cost_usdt") ? dbl(cost, "all_total_cost_usdt", 0) : dbl(cost, "total_cost_usdt", 0);
+        int[] tones = {
+                tone(dbl(acc, "unrealized", 0)), tone(dbl(data, "net_profit_usdt", 0)), 0, 0,
+                0, tone(dbl(acc, "realized", 0)), 0, hasPeriod ? tone(periodPnl) : 0
+        };
         gridFields(a, c,
                 new String[][]{
                         {"浮动盈亏", fmtSigned(dbl(acc, "unrealized", 0))},
-                        {"AI成本→净利", fmtSigned(dbl(data, "net_profit_usdt", 0)) + " U"},
+                        {"扣成本净利", fmtSigned(dbl(data, "net_profit_usdt", 0)) + " U"},
+                        {"AI成本(累计)", "¥" + money(allCostCny) + " ≈ " + money(allCostUsdt) + " U"},
+                        {"本期AI成本", "¥" + money(periodCostCny) + " U"},
                         {"交易所余额 / 可用", money(dbl(acc, "balance", 0)) + " / " + money(dbl(acc, "available", 0))},
                         {"已实现", fmtSigned(dbl(acc, "realized", 0))},
                         {"投入本金", money(principal) + " U"},
