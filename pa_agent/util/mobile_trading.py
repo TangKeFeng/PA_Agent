@@ -197,6 +197,62 @@ def update_feishu_settings(body: dict[str, Any]) -> dict[str, Any]:
     return feishu_public(settings)
 
 
+def email_public(settings: Any | None = None) -> dict[str, Any]:
+    from pa_agent.notify.email_notifier import email_is_active
+
+    s = settings or _load_settings()
+    e = s.email
+    return {
+        "enabled": e.enabled,
+        "active": bool(email_is_active(s)),
+        "smtp_host": e.smtp_host,
+        "smtp_port": e.smtp_port,
+        "use_ssl": e.use_ssl,
+        "use_starttls": e.use_starttls,
+        "username": e.username,
+        "password_configured": bool(e.password),
+        "from_addr": e.from_addr,
+        "to_addrs": e.to_addrs,
+        "subject_prefix": e.subject_prefix,
+        "notify_on_order_only": e.notify_on_order_only,
+    }
+
+
+def update_email_settings(body: dict[str, Any]) -> dict[str, Any]:
+    settings = _load_settings()
+    e = settings.email
+    updates = e.model_dump()
+    for key in ("enabled", "use_ssl", "use_starttls", "notify_on_order_only"):
+        if key in body:
+            updates[key] = bool(body[key])
+    for key in ("smtp_host", "username", "from_addr", "to_addrs", "subject_prefix"):
+        if key in body and body[key] is not None:
+            updates[key] = str(body[key]).strip()
+    if "smtp_port" in body:
+        try:
+            updates["smtp_port"] = int(body["smtp_port"])
+        except (TypeError, ValueError) as exc:
+            raise ValueError("SMTP 端口格式不正确") from exc
+    if body.get("password"):
+        updates["password"] = str(body["password"]).strip()
+    try:
+        settings.email = type(e)(**updates)
+    except Exception as exc:  # noqa: BLE001
+        raise ValueError(f"参数错误：{exc}") from exc
+    _save_settings(settings)
+    return email_public(settings)
+
+
+def send_email_test() -> dict[str, Any]:
+    from pa_agent.notify.email_notifier import send_test_email
+
+    settings = _load_settings()
+    ok, msg = send_test_email(settings)
+    if not ok:
+        raise RuntimeError(msg)
+    return {"ok": True, "message": msg}
+
+
 def list_trades(limit: int = 40) -> list[dict[str, Any]]:
     from pa_agent.trading import auto_trade
 

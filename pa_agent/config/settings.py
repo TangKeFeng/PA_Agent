@@ -161,6 +161,23 @@ class PushPlusSettings(BaseModel):
     token: str = ""
 
 
+class EmailSettings(BaseModel):
+    """SMTP email notification settings (settings.json, local only)."""
+    model_config = ConfigDict(extra="ignore")
+
+    enabled: bool = False
+    smtp_host: str = ""
+    smtp_port: int = Field(default=465, ge=1, le=65535)
+    use_ssl: bool = True
+    use_starttls: bool = False
+    username: str = ""
+    password: str = ""
+    from_addr: str = ""
+    to_addrs: str = ""
+    subject_prefix: str = "[PA Agent]"
+    notify_on_order_only: bool = True
+
+
 class BinanceTradingSettings(BaseModel):
     """Binance USDⓈ-M futures real auto-trading settings (settings.json)."""
     model_config = ConfigDict(extra="ignore")
@@ -201,6 +218,7 @@ class Settings(BaseModel):
     validation: ValidationSettings = Field(default_factory=ValidationSettings)
     feishu: FeishuSettings = Field(default_factory=FeishuSettings)
     pushplus: PushPlusSettings = Field(default_factory=PushPlusSettings)
+    email: EmailSettings = Field(default_factory=EmailSettings)
     tushare: TushareSettings = Field(default_factory=TushareSettings)
     binance_trading: BinanceTradingSettings = Field(default_factory=BinanceTradingSettings)
 

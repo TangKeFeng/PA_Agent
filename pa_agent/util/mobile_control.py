@@ -507,6 +507,7 @@ def full_state(summary: dict[str, Any]) -> dict[str, Any]:
     data["provider"] = mt.provider_public(settings)
     data["general"] = mt.general_public(settings)
     data["feishu"] = mt.feishu_public(settings)
+    data["email"] = mt.email_public(settings)
     data["trades"] = mt.list_trades()
     data["market_sources"] = market_sources()
     try:

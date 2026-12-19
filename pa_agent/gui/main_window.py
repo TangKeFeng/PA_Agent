@@ -388,6 +388,11 @@ class MainWindow(QMainWindow):
         _feishu_action.triggered.connect(self._open_feishu_settings_dialog)
         menu_bar.addAction(_feishu_action)
 
+        # 2.1 邮箱通知设置 — SMTP 下单信号邮件
+        _email_action = QAction("邮箱通知设置", self)
+        _email_action.triggered.connect(self._open_email_settings_dialog)
+        menu_bar.addAction(_email_action)
+
         # 3. 其他通用设置 — 点击直接弹对话框（无下拉）
         _general_action = QAction("其他通用设置", self)
         _general_action.triggered.connect(self._open_general_settings_dialog)
@@ -4266,6 +4271,16 @@ class MainWindow(QMainWindow):
                         timeframe=meta_timeframe,
                         settings=settings,
                     )
+                from pa_agent.notify.email_notifier import email_is_active, send_order_signal as send_email_order
+
+                if email_is_active(settings):
+                    send_email_order(
+                        decision_inner=inner,
+                        stage2_full=decision,
+                        symbol=meta_symbol,
+                        timeframe=meta_timeframe,
+                        settings=settings,
+                    )
             except Exception as exc:  # noqa: BLE001
                 logger.warning("下单信号通知失败（不影响主流程）: %s", exc)
 
@@ -4467,6 +4482,17 @@ class MainWindow(QMainWindow):
             settings = Settings()
 
         dlg = FeishuSettingsDialog(settings=settings, parent=self)
+        dlg.exec()
+
+    def _open_email_settings_dialog(self) -> None:
+        """打开邮箱 SMTP 通知设置对话框."""
+        from pa_agent.gui.email_settings_dialog import EmailSettingsDialog
+        from pa_agent.config.settings import Settings
+
+        settings: Settings = self._ctx.settings  # type: ignore[assignment]
+        if settings is None:
+            settings = Settings()
+        dlg = EmailSettingsDialog(settings=settings, parent=self)
         dlg.exec()
 
     def _open_general_settings_dialog(self) -> None:

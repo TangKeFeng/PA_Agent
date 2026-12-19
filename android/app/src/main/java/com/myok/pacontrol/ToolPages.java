@@ -120,6 +120,111 @@ public class ToolPages {
                 });
                 fcard.addView(fsave);
                 c.addView(fcard);
+
+                JSONObject em = data.optJSONObject("email");
+                if (em == null) em = new JSONObject();
+                LinearLayout ecard = Ui.card(a);
+                ecard.addView(Ui.section(a, "邮箱通知（SMTP）"));
+                Switch eEnabled = Ui.switchView(a, "启用邮箱通知", em.optBoolean("enabled", false));
+                ecard.addView(eEnabled);
+                EditText eHost = Ui.input(a, "smtp.qq.com", em.optString("smtp_host", ""));
+                ecard.addView(Ui.label(a, "SMTP 主机"));
+                ecard.addView(eHost);
+                EditText ePort = Ui.numberInput(a, "465", String.valueOf(em.optInt("smtp_port", 465)));
+                ecard.addView(Ui.label(a, "SMTP 端口（SSL 常用 465，STARTTLS 常用 587）"));
+                ecard.addView(ePort);
+                Switch eSsl = Ui.switchView(a, "SSL 加密", em.optBoolean("use_ssl", true));
+                Switch eStartTls = Ui.switchView(a, "STARTTLS（非 SSL 时使用）", em.optBoolean("use_starttls", false));
+                ecard.addView(eSsl);
+                ecard.addView(eStartTls);
+                EditText eUser = Ui.input(a, "登录用户名/发件邮箱", em.optString("username", ""));
+                ecard.addView(Ui.label(a, "用户名"));
+                ecard.addView(eUser);
+                EditText ePwd = Ui.input(a, em.optBoolean("password_configured", false) ? "已保存（留空不改）" : "SMTP 密码/授权码", "");
+                ePwd.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                ecard.addView(Ui.label(a, "密码/授权码"));
+                ecard.addView(ePwd);
+                EditText eFrom = Ui.input(a, "留空使用用户名", em.optString("from_addr", ""));
+                ecard.addView(Ui.label(a, "发件人"));
+                ecard.addView(eFrom);
+                EditText eTo = Ui.input(a, "多个收件人用逗号分隔", em.optString("to_addrs", ""));
+                ecard.addView(Ui.label(a, "收件人"));
+                ecard.addView(eTo);
+                EditText ePrefix = Ui.input(a, "[PA Agent]", em.optString("subject_prefix", "[PA Agent]"));
+                ecard.addView(Ui.label(a, "主题前缀"));
+                ecard.addView(ePrefix);
+                final TextView eStatus = Ui.text(a, "", 11, Ui.MUTED, false);
+                java.util.function.Consumer<Boolean> saveEmail = (silent) -> {
+                    JSONObject body = new JSONObject();
+                    try {
+                        body.put("enabled", eEnabled.isChecked());
+                        body.put("smtp_host", ConfigPages.str(eHost));
+                        body.put("smtp_port", ConfigPages.integer(ePort, 465));
+                        body.put("use_ssl", eSsl.isChecked());
+                        body.put("use_starttls", eSsl.isChecked() ? false : eStartTls.isChecked());
+                        body.put("username", ConfigPages.str(eUser));
+                        if (!ConfigPages.str(ePwd).isEmpty()) body.put("password", ConfigPages.str(ePwd));
+                        body.put("from_addr", ConfigPages.str(eFrom));
+                        body.put("to_addrs", ConfigPages.str(eTo));
+                        body.put("subject_prefix", ConfigPages.str(ePrefix));
+                    } catch (Exception ignored) {
+                    }
+                    a.apiPost("/api/settings/email", body, new ApiClient.Callback() {
+                        @Override public void onSuccess(JSONObject data) {
+                            if (!silent) a.toast("邮箱设置已保存");
+                        }
+                        @Override public void onError(String error) {
+                            eStatus.setTextColor(Ui.RED);
+                            eStatus.setText("保存失败：" + error);
+                        }
+                    });
+                };
+                LinearLayout eRow = Ui.h(a);
+                Button eSave = Ui.btn(a, "保存邮箱设置", 1);
+                eSave.setOnClickListener(v -> saveEmail.accept(false));
+                Button eTest = Ui.btn(a, "保存并发送测试邮件", 0);
+                eTest.setOnClickListener(v -> {
+                    JSONObject body = new JSONObject();
+                    try {
+                        body.put("enabled", eEnabled.isChecked());
+                        body.put("smtp_host", ConfigPages.str(eHost));
+                        body.put("smtp_port", ConfigPages.integer(ePort, 465));
+                        body.put("use_ssl", eSsl.isChecked());
+                        body.put("use_starttls", eSsl.isChecked() ? false : eStartTls.isChecked());
+                        body.put("username", ConfigPages.str(eUser));
+                        if (!ConfigPages.str(ePwd).isEmpty()) body.put("password", ConfigPages.str(ePwd));
+                        body.put("from_addr", ConfigPages.str(eFrom));
+                        body.put("to_addrs", ConfigPages.str(eTo));
+                        body.put("subject_prefix", ConfigPages.str(ePrefix));
+                    } catch (Exception ignored) {
+                    }
+                    eStatus.setTextColor(Ui.MUTED);
+                    eStatus.setText("正在保存并发送测试邮件…");
+                    a.apiPost("/api/settings/email", body, new ApiClient.Callback() {
+                        @Override public void onSuccess(JSONObject saved) {
+                            a.apiPost("/api/email/test", new JSONObject(), new ApiClient.Callback() {
+                                @Override public void onSuccess(JSONObject res) {
+                                    eStatus.setTextColor(Ui.GREEN);
+                                    eStatus.setText(res.optString("message", "测试邮件已发送"));
+                                }
+                                @Override public void onError(String error) {
+                                    eStatus.setTextColor(Ui.RED);
+                                    eStatus.setText("测试失败：" + error);
+                                }
+                            });
+                        }
+                        @Override public void onError(String error) {
+                            eStatus.setTextColor(Ui.RED);
+                            eStatus.setText("保存失败：" + error);
+                        }
+                    });
+                });
+                eRow.addView(eSave, Ui.weightParams(1f, 0));
+                eRow.addView(eTest, Ui.weightParams(1f, 0));
+                ecard.addView(eRow);
+                ecard.addView(eStatus);
+                ecard.addView(Ui.text(a, "QQ 邮箱需在账户设置开启 SMTP 并使用授权码；密码仅保存在本机 config/settings.json。", 10, Ui.MUTED, false));
+                c.addView(ecard);
             }
             @Override public void onError(String error) {
                 ConfigPages.showError(a, c, error);

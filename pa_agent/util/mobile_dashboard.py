@@ -594,6 +594,7 @@ class _Handler(BaseHTTPRequestHandler):
                     "provider": mt.provider_public(s),
                     "general": mt.general_public(s),
                     "feishu": mt.feishu_public(s),
+                    "email": mt.email_public(s),
                     "market_sources": mc.market_sources(),
                 })
                 return
@@ -703,6 +704,12 @@ class _Handler(BaseHTTPRequestHandler):
             elif path == "/api/settings/feishu":
                 res = mt.update_feishu_settings(body)
                 self._send_json(200, {"ok": True, "feishu": res})
+            elif path == "/api/settings/email":
+                res = mt.update_email_settings(body)
+                self._send_json(200, {"ok": True, "email": res})
+            elif path == "/api/email/test":
+                res = mt.send_email_test()
+                self._send_json(200, res)
             else:
                 self._send_json(404, {"ok": False, "error": "接口不存在"})
         except ValueError as exc:
