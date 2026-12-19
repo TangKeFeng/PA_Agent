@@ -2,6 +2,10 @@ package com.myok.pacontrol;
 
 import android.app.AlertDialog;
 import android.graphics.Typeface;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.StyleSpan;
 import android.view.Gravity;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -44,6 +48,80 @@ public class Pages {
 
     public static int tone(double v) {
         return v >= 0 ? Ui.GREEN : Ui.RED;
+    }
+
+    static String fmtNum(double v) {
+        if (v == 0) return "0";
+        double a = Math.abs(v);
+        int decimals = a >= 100 ? 2 : (a >= 1 ? 4 : 6);
+        String s = String.format(Locale.US, "%." + decimals + "f", v);
+        if (s.contains(".")) s = s.replaceAll("0+$", "").replaceAll("\\.$", "");
+        return s;
+    }
+
+    static String orderTypeCn(String type, boolean reduce) {
+        String t = type == null ? "" : type.toUpperCase(Locale.US);
+        if (t.startsWith("TAKE_PROFIT")) return "止盈";
+        if (t.startsWith("STOP")) return reduce ? "止损" : "突破单";
+        if (t.equals("LIMIT")) return "限价";
+        if (t.equals("MARKET")) return "市价";
+        return t.isEmpty() ? "委托" : type;
+    }
+
+    static int orderTypeColor(String type, boolean reduce) {
+        String t = type == null ? "" : type.toUpperCase(Locale.US);
+        if (t.startsWith("TAKE_PROFIT")) return Ui.GREEN;
+        if (t.startsWith("STOP")) return reduce ? Ui.RED : Ui.BLUE_TEXT;
+        if (t.equals("LIMIT")) return Ui.YELLOW;
+        if (t.equals("MARKET")) return Ui.BLUE_TEXT;
+        return Ui.TEXT;
+    }
+
+    static void appendColored(SpannableStringBuilder sb, String text, int color, boolean bold) {
+        int start = sb.length();
+        sb.append(text);
+        int end = sb.length();
+        if (end <= start) return;
+        sb.setSpan(new ForegroundColorSpan(color), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if (bold) sb.setSpan(new StyleSpan(Typeface.BOLD), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    }
+
+    static CharSequence positionDetail(JSONObject p) {
+        SpannableStringBuilder sb = new SpannableStringBuilder();
+        appendColored(sb, "数量 ", Ui.MUTED, false);
+        appendColored(sb, fmtNum(p.optDouble("qty", 0)), Ui.TEXT, true);
+        appendColored(sb, " · 开 ", Ui.MUTED, false);
+        appendColored(sb, fmtNum(p.optDouble("entry", 0)), Ui.YELLOW, true);
+        appendColored(sb, " → 标 ", Ui.MUTED, false);
+        appendColored(sb, fmtNum(p.optDouble("mark", 0)), Ui.BLUE_TEXT, true);
+        return sb;
+    }
+
+    static CharSequence orderDetail(JSONObject o) {
+        String sym = o.optString("symbol", "");
+        String type = o.optString("type", "");
+        boolean reduce = o.optBoolean("reduce", false);
+        String side = o.optString("side", "");
+        String priceRaw = o.optString("price", "");
+        String price = priceRaw;
+        try {
+            price = fmtNum(Double.parseDouble(priceRaw));
+        } catch (Exception ignored) {
+        }
+        String qtyRaw = o.optString("qty", "");
+        String qty = qtyRaw;
+        try {
+            double qv = Double.parseDouble(qtyRaw);
+            qty = qv <= 0 ? "全部" : fmtNum(qv);
+        } catch (Exception ignored) {
+        }
+        SpannableStringBuilder sb = new SpannableStringBuilder();
+        appendColored(sb, sym + "  ", Ui.TEXT, true);
+        appendColored(sb, orderTypeCn(type, reduce), orderTypeColor(type, reduce), true);
+        appendColored(sb, " " + side + " ", Ui.TEXT, false);
+        appendColored(sb, price, Ui.TEXT, true);
+        appendColored(sb, " × " + qty, Ui.TEXT, true);
+        return sb;
     }
 
     public static void toastCb(MainActivity a, Runnable after) {
@@ -167,7 +245,9 @@ public class Pages {
             side.setPadding(Ui.dp(a, 4), Ui.dp(a, 1), Ui.dp(a, 4), Ui.dp(a, 1));
             nameRow.addView(side);
             left.addView(nameRow);
-            left.addView(Ui.text(a, "数量 " + p.optDouble("qty", 0) + " · 开 " + p.optDouble("entry", 0) + " → 标 " + p.optDouble("mark", 0), 10, Ui.MUTED, false));
+            TextView posDetail = Ui.text(a, "", 11, Ui.TEXT, false);
+            posDetail.setText(positionDetail(p));
+            left.addView(posDetail);
             row.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             row.addView(Ui.text(a, fmtSigned(upnl), 13, tone(upnl), true));
             Button close = Ui.btn(a, "平仓", 2);
@@ -197,7 +277,8 @@ public class Pages {
             String sym = o.optString("symbol", "");
             long oid = o.optLong("order_id", 0);
             LinearLayout row = Ui.h(a);
-            TextView tv = Ui.text(a, sym + "  " + o.optString("type", "") + " " + o.optString("side", "") + " " + o.optString("price", "") + " × " + o.optString("qty", "") + (o.optBoolean("reduce") ? " [保护]" : ""), 11, Ui.TEXT, false);
+            TextView tv = Ui.text(a, "", 11, Ui.TEXT, false);
+            tv.setText(orderDetail(o));
             row.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             if (oid > 0) {
                 Button cancel = Ui.btn(a, "撤单", 0);
