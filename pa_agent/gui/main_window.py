@@ -3017,6 +3017,30 @@ class MainWindow(QMainWindow):
         # Clear auto-incremental flag — user initiated analysis manually
         self._auto_incremental_pending = False
 
+        # 远程模式不依赖本地行情/本地 AI：直接从提交入口发服务器任务。
+        try:
+            from pa_agent.gui.remote_analysis import remote_enabled
+
+            if remote_enabled():
+                symbol = self._symbol_combo.currentText().strip()
+                timeframe = self._tf_combo.currentText()
+                bar_count = self._analysis_bar_count()
+                self._cancel_analysis_worker()
+                frame = None
+                try:
+                    frame = self._chart_widget.displayed_frame()
+                except Exception:  # noqa: BLE001
+                    frame = None
+                self._last_analysis_frame = frame
+                self._last_analysis_record = None
+                self._last_stage1_diagnosis = {}
+                self._launch_remote_analysis(symbol, timeframe, bar_count, None, frame)
+                return
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("remote submit start failed: %s", exc)
+            self._status_bar.showMessage(f"远程分析启动失败：{exc}")
+            return
+
         # If the user typed a new symbol/tf but hasn't fetched data yet,
         # trigger the switch now before submitting analysis.
         data_source = getattr(self._ctx, "data_source", None)
