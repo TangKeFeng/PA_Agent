@@ -349,13 +349,21 @@ def _run_analysis_job(job_id: str, source: str, symbol: str, timeframe: str, bar
 
         record = orch.submit(frame, cancel, on_event)
         decision = getattr(record, "stage2_decision", None) or {}
+        exception = getattr(record, "exception", None)
         result = {
             "symbol": getattr(frame, "symbol", symbol),
             "timeframe": getattr(frame, "timeframe", timeframe),
             "record_id": getattr(record, "record_id", None) or getattr(record, "id", None),
             "stage2_decision": decision,
-            "exception": getattr(record, "exception", None),
+            "exception": exception,
         }
+        if exception and not decision:
+            if isinstance(exception, dict):
+                detail = str(exception.get("message") or exception.get("error") or exception)
+            else:
+                detail = str(exception)
+            _job_update(job_id, status="error", stage="分析失败", error=detail, result=result)
+            return
         _job_update(job_id, status="done", stage="分析完成", result=result)
     except Exception as exc:  # noqa: BLE001
         logger.exception("mobile analysis job failed")

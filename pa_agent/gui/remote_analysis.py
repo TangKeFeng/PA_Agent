@@ -90,8 +90,13 @@ class RemoteAnalysisWorker(QThread):
                     self.status.emit(stage)
                 if status == "done":
                     result = st.get("result") or {}
+                    exc = result.get("exception") if isinstance(result, dict) else None
+                    if exc:
+                        detail = str(exc.get("message") or exc.get("error") or exc) if isinstance(exc, dict) else str(exc)
+                        self.failed.emit(f"分析失败：{detail}")
+                        return
                     dec = result.get("stage2_decision") if isinstance(result, dict) else None
-                    if isinstance(dec, dict):
+                    if isinstance(dec, dict) and dec:
                         self.finished.emit(dec)
                     else:
                         self.failed.emit("分析完成但未返回决策数据")
