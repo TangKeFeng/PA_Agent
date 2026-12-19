@@ -264,13 +264,36 @@ public class MainActivity extends Activity {
         loading = true;
         api.get("/api/control/state", new ApiClient.Callback() {
             @Override public void onSuccess(JSONObject data) {
+                if (!tab.equals(currentTab) || subpage != null) {
+                    loading = false;
+                    return;
+                }
+                final String tsText = "更新 " + data.optString("ts", "") + " · 5秒轮询";
+                if ("home".equals(tab)) {
+                    final JSONObject stateData = data;
+                    api.get("/api/pnl", new ApiClient.Callback() {
+                        @Override public void onSuccess(JSONObject pnl) {
+                            loading = false;
+                            if (!tab.equals(currentTab) || subpage != null) return;
+                            content.removeAllViews();
+                            Pages.showHome(MainActivity.this, content, stateData, pnl);
+                            toolbarSub.setText(tsText);
+                        }
+                        @Override public void onError(String error) {
+                            loading = false;
+                            if (!tab.equals(currentTab) || subpage != null) return;
+                            content.removeAllViews();
+                            Pages.showHome(MainActivity.this, content, stateData, new JSONObject());
+                            toolbarSub.setText(tsText);
+                        }
+                    });
+                    return;
+                }
                 loading = false;
-                if (!tab.equals(currentTab) || subpage != null) return;
                 content.removeAllViews();
-                if ("home".equals(tab)) Pages.showHome(MainActivity.this, content, data);
-                else if ("trade".equals(tab)) Pages.showTrade(MainActivity.this, content, data);
+                if ("trade".equals(tab)) Pages.showTrade(MainActivity.this, content, data);
                 else if ("strategy".equals(tab)) Pages.showStrategy(MainActivity.this, content, data);
-                toolbarSub.setText("更新 " + data.optString("ts", "") + " · 5秒轮询");
+                toolbarSub.setText(tsText);
             }
             @Override public void onError(String error) {
                 loading = false;

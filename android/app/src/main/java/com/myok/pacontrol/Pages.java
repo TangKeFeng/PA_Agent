@@ -204,7 +204,7 @@ public class Pages {
         }
     }
 
-    public static void showHome(MainActivity a, LinearLayout c, JSONObject data) {
+    public static void showHome(MainActivity a, LinearLayout c, JSONObject data, JSONObject pnlRep) {
         JSONObject acc = data.optJSONObject("account");
         if (acc == null) acc = new JSONObject();
         String mode = data.optString("mode", "模拟盘");
@@ -242,7 +242,7 @@ public class Pages {
                 : (hasPeriod ? periodPnl - periodCostUsdt : dbl(data, "net_profit_usdt", 0));
         int[] tones = {
                 tone(dbl(acc, "unrealized", 0)), tone(dbl(data, "net_profit_usdt", 0)), 0, 0,
-                tone(dbl(acc, "realized", 0)), 0, hasPeriod ? tone(periodPnl) : 0,
+                tone(dbl(acc, "realized", 0)),
                 (hasPeriod || hasPeriodNet) ? tone(periodNet) : 0
         };
         gridFields(a, c,
@@ -252,20 +252,8 @@ public class Pages {
                         {"AI成本(累计)", "¥" + money(allCostCny) + " ≈ " + money(allCostUsdt) + " U"},
                         {"本期AI成本", "¥" + money(periodCostCny) + " ≈ " + money(periodCostUsdt) + " U"},
                         {"已实现", fmtSigned(dbl(acc, "realized", 0))},
-                        {"投入本金", money(principal) + " U"},
-                        {"本期盈亏", hasPeriod ? fmtSigned(periodPnl) + " U" : "—"},
                         {"本期净盈亏(扣AI成本)", (hasPeriod || hasPeriodNet) ? fmtSigned(periodNet) + " U" : "—"},
                 }, tones);
-
-        LinearLayout pnlCard = Ui.card(a);
-        LinearLayout pnlRow = Ui.h(a);
-        LinearLayout pnlLeft = Ui.v(a);
-        pnlLeft.addView(Ui.text(a, "盈亏统计", 13, Ui.BLUE_TEXT, true));
-        pnlLeft.addView(Ui.text(a, "资金曲线 / 每日盈亏 / 分币种 / 每笔事件", 10, Ui.MUTED, false));
-        pnlRow.addView(pnlLeft, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        pnlRow.addView(Ui.text(a, "›", 18, Ui.DIM, false));
-        pnlCard.addView(pnlRow);
-        pnlCard.setOnClickListener(v -> a.openSubpage("pnl"));
 
         LinearLayout posCard = Ui.card(a);
         JSONArray positions = data.optJSONArray("positions");
@@ -343,7 +331,7 @@ public class Pages {
         }
         if (on > 0) ordCard.addView(scrollableList(a, ordList, 160));
         c.addView(ordCard);
-        c.addView(pnlCard);
+        PnlViews.appendEmbedded(a, c, pnlRep);
     }
 
     public static void showTrade(MainActivity a, LinearLayout c, JSONObject data) {
