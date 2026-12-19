@@ -443,17 +443,27 @@ def build_live_pnl_report(cfg: Any) -> dict[str, Any]:
     realized_total = sum(r["realized"] for r in per_list)
     unreal_total = sum(r["unrealized"] for r in per_list)
     equity = balance + unreal_total
+    trade_pnl_total = realized_total + unreal_total
+    base_display = None
+    try:
+        from pa_agent.util.pnl_reset import equity_baseline
+
+        base_display = equity_baseline()
+    except Exception:  # noqa: BLE001
+        base_display = None
+    display_equity = (base_display + trade_pnl_total) if base_display is not None else equity
     gross_profit = sum(r["gross_profit"] for r in per_list)
     gross_loss = sum(r["gross_loss"] for r in per_list)
     wins_total = sum(1 for e in events if e["pnl"] > 0)
     totals = {
-        "initial": None,
+        "initial": round(base_display, 2) if base_display is not None else None,
         "balance": round(balance, 2),
         "available": round(float(bal.get("available") or 0.0), 2),
         "unrealized": round(unreal_total, 2),
-        "equity": round(equity, 2),
+        "equity": round(display_equity, 2),
+        "exchange_equity": round(equity, 2),
         "realized": round(realized_total, 2),
-        "trade_pnl": round(realized_total + unreal_total, 2),
+        "trade_pnl": round(trade_pnl_total, 2),
         "events": len(events),
         "wins": wins_total,
         "losses": sum(1 for e in events if e["pnl"] < 0),

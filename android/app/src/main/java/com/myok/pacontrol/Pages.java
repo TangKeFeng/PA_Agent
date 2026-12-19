@@ -106,7 +106,7 @@ public class Pages {
         c.addView(head);
 
         LinearLayout main = Ui.card(a);
-        main.addView(Ui.label(a, "总权益 · 交易所实际 (USDT)"));
+        main.addView(Ui.label(a, "总权益 (USDT · 系统口径)"));
         main.addView(Ui.text(a, money(dbl(acc, "equity", 0)), 26, Ui.TEXT, true));
         double pnl = dbl(acc, "trade_pnl", 0);
         double ret = dbl(data, "return_pct", 0);
@@ -127,7 +127,7 @@ public class Pages {
                 new String[][]{
                         {"浮动盈亏", fmtSigned(dbl(acc, "unrealized", 0))},
                         {"AI成本→净利", fmtSigned(dbl(data, "net_profit_usdt", 0)) + " U"},
-                        {"余额 / 可用", money(dbl(acc, "balance", 0)) + " / " + money(dbl(acc, "available", 0))},
+                        {"交易所余额 / 可用", money(dbl(acc, "balance", 0)) + " / " + money(dbl(acc, "available", 0))},
                         {"已实现", fmtSigned(dbl(acc, "realized", 0))},
                         {"投入本金", money(principal) + " U"},
                         {"本期盈亏", hasPeriod ? fmtSigned(periodPnl) + " U" : "—"},

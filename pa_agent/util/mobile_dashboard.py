@@ -197,15 +197,15 @@ def _live_summary(cfg: Any) -> dict[str, Any]:
     principal = float(getattr(cfg, "principal_usdt", 0.0) or 0.0)
     eqb = None
     period_pnl = None
+    display_equity = equity
     try:
-        from pa_agent.util.pnl_reset import equity_baseline, period_base_equity
+        from pa_agent.util.pnl_reset import equity_baseline
 
         eqb = equity_baseline()
-        pbase = period_base_equity()
-        if pbase is not None:
-            period_pnl = round(equity - pbase, 2)
-            if abs(period_pnl) < 0.005:
-                period_pnl = 0.0
+        if eqb is not None:
+            # 系统口径：总权益 = 重置输入的期初权益 + 重置后系统已实现/浮动盈亏
+            period_pnl = round(trade_pnl, 2)
+            display_equity = round(eqb + period_pnl, 2)
     except Exception:  # noqa: BLE001
         pass
     return {
@@ -218,7 +218,8 @@ def _live_summary(cfg: Any) -> dict[str, Any]:
             "balance": round(balance, 2),
             "available": round(float(bal.get("available") or 0.0), 2),
             "unrealized": round(unrealized_total, 2),
-            "equity": round(equity, 2),
+            "equity": round(display_equity, 2),
+            "exchange_equity": round(equity, 2),
             "realized": round(realized_total, 2),
             "trade_pnl": round(trade_pnl, 2),
             "events": len(events),
