@@ -655,6 +655,12 @@ def pnl_payload() -> dict[str, Any]:
                 rep["baseline"] = {}
                 rep["equity_baseline"] = None
                 rep["period_pnl_usdt"] = None
+            try:
+                from pa_agent.util import se_control
+
+                rep["self_evolving"] = se_control.self_evolving_markets_info()
+            except Exception:  # noqa: BLE001
+                rep["self_evolving"] = {}
             period_pnl_val = rep.get("period_pnl_usdt")
             base_pnl = float(period_pnl_val) if isinstance(period_pnl_val, (int, float)) else trade_pnl
             rep["period_cost_usdt"] = round(total_cost_usdt, 2)

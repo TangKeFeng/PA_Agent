@@ -183,7 +183,21 @@ class BinancePnlStatsDialog(QDialog):
         spin.setValue(default_base)
         form.addRow("期初权益 / 投入本金（USDT）：", spin)
         lay.addLayout(form)
-        se_check = QCheckBox("同时重置 Self-Evolving（归档当前局并重启，不平掉交易所持仓/订单）")
+        try:
+            from pa_agent.util import se_control
+
+            se_info = se_control.self_evolving_markets_info()
+            se_text = (
+                "当前 Self-Evolving 市场：" + str(se_info.get("summary", "无"))
+                + "\n重置时将确保白名单币种按当前分析周期（" + str(se_info.get("timeframe", "15m"))
+                + "）加入 SE，缺失自动补充。"
+            )
+            se_label = QLabel(se_text)
+            se_label.setWordWrap(True)
+            lay.addWidget(se_label)
+        except Exception:  # noqa: BLE001
+            pass
+        se_check = QCheckBox("同时重置 Self-Evolving（归档当前局并重启，并同步白名单币种/周期，不平掉交易所持仓/订单）")
         se_check.setChecked(False)
         lay.addWidget(se_check)
         box = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
@@ -201,7 +215,7 @@ class BinancePnlStatsDialog(QDialog):
             "实盘不删除币安历史；模拟盘会同时重置模拟账户；AI 成本从当前值重新累计。",
         ]
         if reset_se:
-            lines.append("同时重置 Self-Evolving：会归档当前局、清空桥接状态并重启服务；不会平掉交易所实际持仓/挂单。")
+            lines.append("同时重置 Self-Evolving：会归档当前局、清空桥接状态并重启服务，自动补齐白名单币种/周期到 SE；不会平掉交易所实际持仓/挂单。")
         lines.append("")
         lines.append("确定吗？")
         ans = QMessageBox.question(

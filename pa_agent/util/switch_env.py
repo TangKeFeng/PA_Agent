@@ -277,6 +277,13 @@ def _switch(target: str, *, dry_run: bool, yes: bool, force: bool) -> int:
         print("已建立新的盈亏统计基线（旧记录不再计入盈亏报表）。")
     except Exception as exc:  # noqa: BLE001
         print(f"盈亏基线重置失败（不影响切换）：{exc}")
+    try:
+        from pa_agent.util import se_control
+
+        sync_res = se_control.sync_self_evolving_markets()
+        print(sync_res.get("message", "已同步 Self-Evolving 市场"))
+    except Exception as exc:  # noqa: BLE001
+        print(f"Self-Evolving 市场同步失败（不影响切换）：{exc}")
     if se_was_running:
         try:
             from pa_agent.util import se_control

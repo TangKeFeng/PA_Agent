@@ -259,7 +259,7 @@ class SwitchEnvDialog(QDialog):
                 return
         defaults = switch_env.LIVE_DEFAULTS if target == "live" else switch_env.PAPER_DEFAULTS
         lines = [
-            f"将切换为{'实盘' if target == 'live' else '模拟盘'}，并自动归档旧模式状态文件与 Self-Evolving 旧局。",
+            f"将切换为{'实盘' if target == 'live' else '模拟盘'}，并自动归档旧模式状态文件与 Self-Evolving 旧局，同时同步白名单币种/周期。",
             "",
             "将应用默认参数：",
             f"  paper_mode={defaults['paper_mode']}, testnet={defaults['testnet']}, confirm_mode={defaults['confirm_mode']}",

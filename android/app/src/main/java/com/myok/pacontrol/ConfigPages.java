@@ -217,8 +217,8 @@ public class ConfigPages {
                 LinearLayout r2 = Ui.h(a);
                 Button toPaper = Ui.btn(a, "切换为模拟盘", 0);
                 Button toLive = Ui.btn(a, "切换为实盘", 2);
-                toPaper.setOnClickListener(v -> a.confirm("确认切换为模拟盘", "将归档旧模式状态并应用模拟盘默认风控参数，同时自动重置 Self-Evolving 当前局；不会平掉交易所实际持仓。确定吗？", () -> switchEnv(a, out, "paper")));
-                toLive.setOnClickListener(v -> a.confirm("确认切换为实盘", "将归档旧状态并应用实盘默认参数，同时自动重置 Self-Evolving 当前局（不平仓），完成后需填写实盘 Key 与预检。确定吗？", () -> switchEnv(a, out, "live")));
+                toPaper.setOnClickListener(v -> a.confirm("确认切换为模拟盘", "将归档旧模式状态并应用模拟盘默认风控参数，同时自动重置 Self-Evolving 并同步白名单币种/周期；不会平掉交易所实际持仓。确定吗？", () -> switchEnv(a, out, "paper")));
+                toLive.setOnClickListener(v -> a.confirm("确认切换为实盘", "将归档旧状态并应用实盘默认参数，同时自动重置 Self-Evolving 并同步白名单币种/周期（不平仓），完成后需填写实盘 Key 与预检。确定吗？", () -> switchEnv(a, out, "live")));
                 LinearLayout.LayoutParams r2lp = Ui.matchParams(a, 6);
                 r2lp.topMargin = Ui.dp(a, 4);
                 r2.addView(toPaper, Ui.weightParams(1f, 0));
@@ -388,6 +388,14 @@ public class ConfigPages {
                 boolean hasPeriodNet = rep.has("period_net_profit_usdt") && !rep.isNull("period_net_profit_usdt");
                 double periodNet = hasPeriodNet ? Pages.dbl(rep, "period_net_profit_usdt", 0)
                         : (hasPeriod ? periodPnl - periodCostUsdt : netProfit);
+                JSONObject seInfo = rep.optJSONObject("self_evolving");
+                final String seSummary = seInfo != null ? seInfo.optString("summary", "") : "";
+                final String seTf = seInfo != null && !seInfo.optString("timeframe", "").isEmpty()
+                        ? seInfo.optString("timeframe", "15m") : "15m";
+                String resetMsgBase = "输入期初权益 / 投入本金（USDT），会把该值作为期初权益并同步投入本金，本期盈亏从 0 开始重新统计。实盘不删除币安历史；模拟盘会重置模拟账户；AI 成本从当前值重新累计。";
+                final String resetMsg = seSummary.isEmpty() ? resetMsgBase
+                        : resetMsgBase + "\n\n当前 SE 市场：" + seSummary
+                        + "\n勾选重置时会把白名单币种按 " + seTf + " 周期同步到 SE，缺失自动补充。";
                 LinearLayout main = Ui.card(a);
                 JSONObject baseline = rep.optJSONObject("baseline");
                 String baseNote = baseline != null && !baseline.optString("reset_at", "").isEmpty()
@@ -541,16 +549,16 @@ public class ConfigPages {
                 Button resetBtn = Ui.btn(a, "重置盈亏记录（可设期初权益）", 2);
                 resetBtn.setOnClickListener(v -> {
                     final EditText baseInput = Ui.numberInput(a, "输入期初权益/投入本金，如 500", "500");
-                    final Switch resetSe = Ui.switchView(a, "同时重置 Self-Evolving", false);
+                    final Switch resetSe = Ui.switchView(a, "同时重置 Self-Evolving（重启并同步白名单/周期）", false);
                     LinearLayout wrap = Ui.v(a);
                     int pad = Ui.dp(a, 8);
                     wrap.setPadding(pad, 0, pad, 0);
                     wrap.addView(baseInput);
                     wrap.addView(resetSe);
-                    wrap.addView(Ui.text(a, "勾选会归档 SE 当前局、清空桥接并重启；不会平掉交易所持仓/挂单。", 10, Ui.MUTED, false));
+                    wrap.addView(Ui.text(a, "勾选会归档 SE 当前局、清空桥接并重启，同时补齐白名单币种/周期；不会平掉交易所持仓/挂单。", 10, Ui.MUTED, false));
                     new AlertDialog.Builder(a)
                             .setTitle("重置盈亏记录")
-                            .setMessage("输入期初权益 / 投入本金（USDT），会把该值作为期初权益并同步投入本金，本期盈亏从 0 开始重新统计。实盘不删除币安历史；模拟盘会重置模拟账户；AI 成本从当前值重新累计。")
+                            .setMessage(resetMsg)
                             .setView(wrap)
                             .setNegativeButton("取消", null)
                             .setPositiveButton("确认重置", (d, w) -> {
@@ -570,9 +578,26 @@ public class ConfigPages {
                                     body.put("principal_usdt", val);
                                     body.put("equity_baseline", val);
                                     body.put("reset_self_evolving", resetSe.isChecked());
+                                    body.put("confirm", true);
                                 } catch (Exception ignored) {
                                 }
-                                Pages.postAction(a, "/api/pnl/reset", body, "盈亏记录已重置", () -> a.openSubpage("pnl"));
+                                a.apiPost("/api/pnl/reset", body, new ApiClient.Callback() {
+                                    @Override public void onSuccess(JSONObject data) {
+                                        boolean ok = data.optBoolean("ok", true);
+                                        String msg = data.optString("message", data.optString("error", ok ? "盈亏记录已重置" : "重置失败"));
+                                        if (!ok) {
+                                            new AlertDialog.Builder(a).setTitle("操作失败").setMessage(msg)
+                                                    .setPositiveButton("知道了", null).show();
+                                            return;
+                                        }
+                                        new AlertDialog.Builder(a).setTitle("重置完成").setMessage(msg)
+                                                .setPositiveButton("知道了", (dd, ww) -> a.openSubpage("pnl")).show();
+                                    }
+                                    @Override public void onError(String error) {
+                                        new AlertDialog.Builder(a).setTitle("操作失败").setMessage(error)
+                                                .setPositiveButton("知道了", null).show();
+                                    }
+                                });
                             })
                             .show();
                 });
