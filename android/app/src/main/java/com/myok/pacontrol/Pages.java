@@ -129,7 +129,7 @@ public class Pages {
         double allCostUsdt = cost.has("all_total_cost_usdt") ? dbl(cost, "all_total_cost_usdt", 0) : dbl(cost, "total_cost_usdt", 0);
         int[] tones = {
                 tone(dbl(acc, "unrealized", 0)), tone(dbl(data, "net_profit_usdt", 0)), 0, 0,
-                0, tone(dbl(acc, "realized", 0)), 0, hasPeriod ? tone(periodPnl) : 0
+                tone(dbl(acc, "realized", 0)), 0, hasPeriod ? tone(periodPnl) : 0
         };
         gridFields(a, c,
                 new String[][]{
@@ -137,7 +137,6 @@ public class Pages {
                         {"扣成本净利", fmtSigned(dbl(data, "net_profit_usdt", 0)) + " U"},
                         {"AI成本(累计)", "¥" + money(allCostCny) + " ≈ " + money(allCostUsdt) + " U"},
                         {"本期AI成本", "¥" + money(periodCostCny) + " U"},
-                        {"交易所余额 / 可用", money(dbl(acc, "balance", 0)) + " / " + money(dbl(acc, "available", 0))},
                         {"已实现", fmtSigned(dbl(acc, "realized", 0))},
                         {"投入本金", money(principal) + " U"},
                         {"本期盈亏", hasPeriod ? fmtSigned(periodPnl) + " U" : "—"},
