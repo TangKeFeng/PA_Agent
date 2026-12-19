@@ -203,6 +203,8 @@ def _live_summary(cfg: Any) -> dict[str, Any]:
         eqb = equity_baseline()
         if eqb is not None:
             period_pnl = round(equity - eqb, 2)
+            if abs(period_pnl) < 0.005:
+                period_pnl = 0.0
     except Exception:  # noqa: BLE001
         pass
     return {
@@ -368,7 +370,8 @@ def build_summary() -> dict[str, Any]:
         eqb = equity_baseline()
         if eqb is not None:
             summary["equity_baseline"] = eqb
-            summary["period_pnl_usdt"] = round(float(totals.get("equity", 0.0) or 0.0) - eqb, 2)
+            pp = round(float(totals.get("equity", 0.0) or 0.0) - eqb, 2)
+            summary["period_pnl_usdt"] = 0.0 if abs(pp) < 0.005 else pp
     except Exception:  # noqa: BLE001
         pass
     with _CACHE_LOCK:

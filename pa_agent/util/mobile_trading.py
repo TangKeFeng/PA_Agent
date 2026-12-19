@@ -620,7 +620,8 @@ def pnl_payload() -> dict[str, Any]:
                 eqb = equity_baseline()
                 rep["equity_baseline"] = eqb
                 if eqb is not None:
-                    rep["period_pnl_usdt"] = round(float(totals.get("equity", 0.0) or 0.0) - eqb, 2)
+                    pp = round(float(totals.get("equity", 0.0) or 0.0) - eqb, 2)
+                    rep["period_pnl_usdt"] = 0.0 if abs(pp) < 0.005 else pp
                 else:
                     rep["period_pnl_usdt"] = None
             except Exception:  # noqa: BLE001
