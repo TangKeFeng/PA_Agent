@@ -1,6 +1,7 @@
 package com.myok.pacontrol;
 
 import android.app.AlertDialog;
+import android.content.Context;
 import android.graphics.Typeface;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
@@ -11,6 +12,7 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 
@@ -22,6 +24,35 @@ import java.util.List;
 import java.util.Locale;
 
 public class Pages {
+    static class MaxHeightScrollView extends ScrollView {
+        private final int maxHeight;
+
+        MaxHeightScrollView(Context context, int maxHeight) {
+            super(context);
+            this.maxHeight = maxHeight;
+            setVerticalScrollBarEnabled(true);
+            setScrollbarFadingEnabled(false);
+            setFillViewport(false);
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            int capped = MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST);
+            super.onMeasure(widthMeasureSpec, capped);
+            if (getMeasuredHeight() > maxHeight) {
+                setMeasuredDimension(getMeasuredWidth(), maxHeight);
+            }
+        }
+    }
+
+    static ScrollView scrollableList(MainActivity a, LinearLayout list, int maxHeightDp) {
+        MaxHeightScrollView sv = new MaxHeightScrollView(a, Ui.dp(a, maxHeightDp));
+        sv.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        list.setLayoutParams(new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        sv.addView(list);
+        return sv;
+    }
+
     public static double dbl(JSONObject o, String key, double def) {
         if (o == null) return def;
         Object v = o.opt(key);
@@ -235,13 +266,13 @@ public class Pages {
         pnlRow.addView(Ui.text(a, "›", 18, Ui.DIM, false));
         pnlCard.addView(pnlRow);
         pnlCard.setOnClickListener(v -> a.openSubpage("pnl"));
-        c.addView(pnlCard);
 
         LinearLayout posCard = Ui.card(a);
         JSONArray positions = data.optJSONArray("positions");
         int pn = positions == null ? 0 : positions.length();
         posCard.addView(Ui.section(a, "当前持仓 · " + pn));
         if (pn == 0) posCard.addView(Ui.text(a, "暂无持仓", 12, Ui.MUTED, false));
+        LinearLayout posList = Ui.v(a);
         for (int i = 0; i < pn; i++) {
             JSONObject p = positions.optJSONObject(i);
             if (p == null) continue;
@@ -273,8 +304,10 @@ public class Pages {
                 postAction(a, "/api/position/close", body, "已提交平仓", () -> a.refreshTab(false));
             }));
             row.addView(close, blp);
-            posCard.addView(row);
+            row.setPadding(0, Ui.dp(a, 4), 0, Ui.dp(a, 4));
+            posList.addView(row);
         }
+        if (pn > 0) posCard.addView(scrollableList(a, posList, 180));
         c.addView(posCard);
 
         LinearLayout ordCard = Ui.card(a);
@@ -282,6 +315,7 @@ public class Pages {
         int on = orders == null ? 0 : orders.length();
         ordCard.addView(Ui.section(a, "当前挂单 · " + on));
         if (on == 0) ordCard.addView(Ui.text(a, "暂无挂单", 12, Ui.MUTED, false));
+        LinearLayout ordList = Ui.v(a);
         for (int i = 0; i < on; i++) {
             JSONObject o = orders.optJSONObject(i);
             if (o == null) continue;
@@ -304,9 +338,12 @@ public class Pages {
                 }));
                 row.addView(cancel);
             }
-            ordCard.addView(row);
+            row.setPadding(0, Ui.dp(a, 3), 0, Ui.dp(a, 3));
+            ordList.addView(row);
         }
+        if (on > 0) ordCard.addView(scrollableList(a, ordList, 160));
         c.addView(ordCard);
+        c.addView(pnlCard);
     }
 
     public static void showTrade(MainActivity a, LinearLayout c, JSONObject data) {
