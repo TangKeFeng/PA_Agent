@@ -133,7 +133,10 @@ public class MainActivity extends Activity {
         toolbar.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         final TextView refresh = Ui.text(this, "刷新", 13, Ui.BLUE_TEXT, true);
         refresh.setPadding(Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 6));
-        refresh.setOnClickListener(v -> refreshTab(true));
+        refresh.setOnClickListener(v -> {
+            if (subpage != null) openSubpage(subpage);
+            else refreshTab(true);
+        });
         toolbar.addView(refresh);
         root.addView(toolbar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 

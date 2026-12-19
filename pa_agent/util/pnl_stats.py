@@ -37,12 +37,15 @@ def fetch_whitelist_income(
         baseline_ms = int(_reset_at_ms() or 0)
     except Exception:  # noqa: BLE001
         baseline_ms = 0
-    key = (str(getattr(client, "_base", "")), syms, int(days), baseline_ms)
+    key = (str(getattr(client, "_base", "")), syms, int(days))
     now = time.time()
     with _INCOME_CACHE_LOCK:
         cached = _INCOME_CACHE.get(key)
         if cached is not None and now - cached[0] < ttl:
-            return cached[1]
+            rows = list(cached[1])
+            if baseline_ms > 0:
+                rows = [r for r in rows if int(r.get("time") or 0) >= baseline_ms]
+            return rows
     now_ms = int(now * 1000)
     start_ms = now_ms - int(days) * 86400 * 1000
     rows: list[dict[str, Any]] = []
@@ -130,10 +133,11 @@ def fetch_whitelist_income(
         if cached is not None:
             return cached[1]
         raise
-    if baseline_ms > 0:
-        rows = [r for r in rows if int(r.get("time") or 0) >= baseline_ms]
+    raw_rows = list(rows)
     with _INCOME_CACHE_LOCK:
-        _INCOME_CACHE[key] = (now, rows)
+        _INCOME_CACHE[key] = (now, raw_rows)
+    if baseline_ms > 0:
+        rows = [r for r in raw_rows if int(r.get("time") or 0) >= baseline_ms]
     return rows
 
 

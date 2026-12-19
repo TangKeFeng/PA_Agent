@@ -38,6 +38,19 @@ def equity_baseline() -> float | None:
         return None
 
 
+def period_base_equity() -> float | None:
+    """用于计算本期盈亏的内部实际权益基准；旧基线没有该字段时回退 equity_baseline。"""
+    try:
+        b = load_baseline()
+        v = b.get("equity_reset_actual", b.get("equity_baseline"))
+        if v in (None, ""):
+            return None
+        f = float(v)
+        return f if f > 0 else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def reset_pnl(
     settings: Any = None,
     *,
@@ -79,6 +92,7 @@ def reset_pnl(
                 extra = f"；期初权益获取失败：{exc}"
     except Exception as exc:  # noqa: BLE001
         extra = f"；模拟盘重置失败：{exc}"
+    actual_equity = equity_base
     if equity_baseline_override is not None:
         try:
             ov = float(equity_baseline_override)
@@ -90,6 +104,7 @@ def reset_pnl(
         "reset_at_ms": now_ms,
         "reset_at": time.strftime("%Y-%m-%d %H:%M:%S"),
         "equity_baseline": equity_base,
+        "equity_reset_actual": actual_equity,
         "pa_cost_cny": round(float(pa_raw.get("cost_cny", 0.0) or 0.0), 6),
         "se_cost_cny": round(float(se_raw.get("cost_cny", 0.0) or 0.0), 6),
     }

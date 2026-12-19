@@ -198,11 +198,12 @@ def _live_summary(cfg: Any) -> dict[str, Any]:
     eqb = None
     period_pnl = None
     try:
-        from pa_agent.util.pnl_reset import equity_baseline
+        from pa_agent.util.pnl_reset import equity_baseline, period_base_equity
 
         eqb = equity_baseline()
-        if eqb is not None:
-            period_pnl = round(equity - eqb, 2)
+        pbase = period_base_equity()
+        if pbase is not None:
+            period_pnl = round(equity - pbase, 2)
             if abs(period_pnl) < 0.005:
                 period_pnl = 0.0
     except Exception:  # noqa: BLE001
@@ -365,12 +366,14 @@ def build_summary() -> dict[str, Any]:
         "period_pnl_usdt": None,
     }
     try:
-        from pa_agent.util.pnl_reset import equity_baseline
+        from pa_agent.util.pnl_reset import equity_baseline, period_base_equity
 
         eqb = equity_baseline()
+        pbase = period_base_equity()
         if eqb is not None:
             summary["equity_baseline"] = eqb
-            pp = round(float(totals.get("equity", 0.0) or 0.0) - eqb, 2)
+        if pbase is not None:
+            pp = round(float(totals.get("equity", 0.0) or 0.0) - pbase, 2)
             summary["period_pnl_usdt"] = 0.0 if abs(pp) < 0.005 else pp
     except Exception:  # noqa: BLE001
         pass
@@ -715,6 +718,7 @@ class _Handler(BaseHTTPRequestHandler):
                 self._send_json(200, res)
             elif path == "/api/pnl/reset":
                 res = mt.reset_pnl_records(body)
+                mt.clear_pnl_cache()
                 _invalidate_summary_cache()
                 self._send_json(200, res)
             elif path == "/api/order/from_analysis":

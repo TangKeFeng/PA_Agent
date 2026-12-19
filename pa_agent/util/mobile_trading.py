@@ -583,10 +583,28 @@ def execute_plan_from_analysis(body: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+_PNL_CACHE: dict[str, Any] = {"key": None, "ts": 0.0, "data": None}
+
+
+def clear_pnl_cache() -> None:
+    _PNL_CACHE["key"] = None
+    _PNL_CACHE["ts"] = 0.0
+    _PNL_CACHE["data"] = None
+
+
 def pnl_payload() -> dict[str, Any]:
-    from pa_agent.util import pnl_stats, token_stats
+    from pa_agent.util import pnl_reset, pnl_stats, token_stats
 
     cfg = _cfg()
+    cache_key = (
+        bool(getattr(cfg, "paper_mode", False)), bool(getattr(cfg, "testnet", False)),
+        str(getattr(cfg, "symbols", "")), float(getattr(cfg, "principal_usdt", 0.0) or 0.0),
+        pnl_reset.reset_at_ms(),
+    )
+    now = time.time()
+    cached = _PNL_CACHE.get("data")
+    if cached is not None and _PNL_CACHE.get("key") == cache_key and now - float(_PNL_CACHE.get("ts") or 0) < 8.0:
+        return cached
     try:
         if bool(getattr(cfg, "paper_mode", False)):
             rep = pnl_stats.build_pnl_report()
@@ -614,13 +632,14 @@ def pnl_payload() -> dict[str, Any]:
             principal = float(getattr(cfg, "principal_usdt", 0.0) or 0.0)
             rep["return_pct"] = round(rep["net_profit_usdt"] / principal * 100.0, 2) if principal > 0 else None
             try:
-                from pa_agent.util.pnl_reset import equity_baseline, load_baseline
+                from pa_agent.util.pnl_reset import equity_baseline, load_baseline, period_base_equity
 
                 rep["baseline"] = load_baseline()
                 eqb = equity_baseline()
+                pbase = period_base_equity()
                 rep["equity_baseline"] = eqb
-                if eqb is not None:
-                    pp = round(float(totals.get("equity", 0.0) or 0.0) - eqb, 2)
+                if pbase is not None:
+                    pp = round(float(totals.get("equity", 0.0) or 0.0) - pbase, 2)
                     rep["period_pnl_usdt"] = 0.0 if abs(pp) < 0.005 else pp
                 else:
                     rep["period_pnl_usdt"] = None
@@ -631,3 +650,8 @@ def pnl_payload() -> dict[str, Any]:
         return rep
     except Exception as exc:  # noqa: BLE001
         return {"available": False, "error": str(exc), "totals": {}, "per_symbol": [], "daily": [], "curve": [], "events": []}
+    finally:
+        if isinstance(rep, dict):
+            _PNL_CACHE["key"] = cache_key
+            _PNL_CACHE["ts"] = time.time()
+            _PNL_CACHE["data"] = rep

@@ -529,10 +529,10 @@ public class ConfigPages {
                 c.addView(evCard);
                 Button resetBtn = Ui.btn(a, "重置盈亏记录（可设期初权益）", 2);
                 resetBtn.setOnClickListener(v -> {
-                    final EditText baseInput = Ui.numberInput(a, "输入投入本金，如 500", "500");
+                    final EditText baseInput = Ui.numberInput(a, "输入期初权益/投入本金，如 500", "500");
                     new AlertDialog.Builder(a)
                             .setTitle("重置盈亏记录")
-                            .setMessage("输入投入本金（USDT）。将以当前实际总权益为「期初权益」重新统计，本期盈亏从 0 开始，并同步投入本金。实盘不删除币安历史；模拟盘会重置模拟账户；AI 成本从当前值重新累计。")
+                            .setMessage("输入期初权益 / 投入本金（USDT），会把该值作为期初权益并同步投入本金，本期盈亏从 0 开始重新统计。实盘不删除币安历史；模拟盘会重置模拟账户；AI 成本从当前值重新累计。")
                             .setView(baseInput)
                             .setNegativeButton("取消", null)
                             .setPositiveButton("确认重置", (d, w) -> {
@@ -540,16 +540,17 @@ public class ConfigPages {
                                 try {
                                     val = Double.parseDouble(baseInput.getText().toString().trim());
                                 } catch (Exception ex) {
-                                    a.toast("投入本金格式不正确");
+                                    a.toast("期初权益格式不正确");
                                     return;
                                 }
                                 if (val <= 0) {
-                                    a.toast("投入本金必须大于 0");
+                                    a.toast("期初权益必须大于 0");
                                     return;
                                 }
                                 JSONObject body = new JSONObject();
                                 try {
                                     body.put("principal_usdt", val);
+                                    body.put("equity_baseline", val);
                                 } catch (Exception ignored) {
                                 }
                                 Pages.postAction(a, "/api/pnl/reset", body, "盈亏记录已重置", () -> a.openSubpage("pnl"));
