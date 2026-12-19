@@ -196,6 +196,67 @@ def send_order_signal(
     return ok
 
 
+def send_exit_signal(
+    *,
+    symbol: str,
+    timeframe: str,
+    side: str,
+    outcome: str,
+    entry: Any,
+    exit_price: Any,
+    stop_loss: Any = None,
+    tp1: Any = None,
+    tp2: Any = None,
+    net_R: Any = None,
+    half_exit: bool = False,
+    half_closed_before: bool = False,
+    settings: "Settings | None" = None,
+) -> bool:
+    """止盈 / 止损 / 平仓提醒邮件。"""
+    if not email_is_active(settings):
+        return False
+    side_cn = "多单" if str(side).lower() in ("buy", "long", "做多", "多单") else "空单"
+    label = "TP1 半仓止盈" if half_exit else (str(outcome or "平仓"))
+    if half_exit or "止盈" in label:
+        tag = "止盈提醒"
+    elif "止损" in label:
+        tag = "止损提醒"
+    else:
+        tag = "平仓提醒"
+    subject = f"{tag}（{label}）— {symbol} {timeframe}".strip()
+    r_text = f"{float(net_R):+.2f} R" if isinstance(net_R, (int, float)) else _fmt(net_R)
+    lines = [
+        f"品种：{symbol}　周期：{timeframe}　方向：{side_cn}",
+        f"触发结果：{label}",
+        f"入场：{_fmt(entry)}　触发价：{_fmt(exit_price)}",
+        f"止损：{_fmt(stop_loss)}　TP1：{_fmt(tp1)}　TP2：{_fmt(tp2)}",
+        f"估算盈亏：{r_text}",
+    ]
+    if half_exit:
+        lines.append(f"TP1 已平半仓；剩余半仓继续按原止损 {_fmt(stop_loss)} / TP2 {_fmt(tp2)} 跟踪。")
+    elif half_closed_before:
+        lines.append("本单此前已触发 TP1 半仓止盈，本条为剩余半仓平仓结果。")
+    html_lines = [
+        f"<h3>{escape(tag)}</h3>",
+        f"<p><b>品种</b>：{escape(str(symbol))}　<b>周期</b>：{escape(str(timeframe))}　<b>方向</b>：{escape(side_cn)}<br>",
+        f"<b>触发结果</b>：{escape(label)}<br>",
+        f"<b>入场</b>：{escape(_fmt(entry))}　<b>触发价</b>：{escape(_fmt(exit_price))}<br>",
+        f"<b>止损</b>：{escape(_fmt(stop_loss))}　<b>TP1</b>：{escape(_fmt(tp1))}　<b>TP2</b>：{escape(_fmt(tp2))}<br>",
+        f"<b>估算盈亏</b>：{escape(r_text)}</p>",
+    ]
+    if half_exit:
+        html_lines.append(f"<p>TP1 已平半仓；剩余半仓继续按原止损 {escape(_fmt(stop_loss))} / TP2 {escape(_fmt(tp2))} 跟踪。</p>")
+    elif half_closed_before:
+        html_lines.append("<p>本单此前已触发 TP1 半仓止盈，本条为剩余半仓平仓结果。</p>")
+    ok, _ = send_email_raw(
+        subject,
+        "\n".join(lines),
+        html_content="\n".join(html_lines),
+        settings=settings,
+    )
+    return ok
+
+
 def send_test_email(settings: "Settings | None" = None) -> tuple[bool, str]:
     return send_email_raw(
         "邮箱通知测试",
