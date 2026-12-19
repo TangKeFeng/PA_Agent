@@ -35,6 +35,7 @@ public class MainActivity extends Activity {
     private final TextView[] navViews = new TextView[4];
     public String currentTab = "home";
     public String subpage = null;
+    private String subpageReturnTab = "home";
     private boolean loading = false;
     private final Runnable pollRunnable = new Runnable() {
         @Override
@@ -193,6 +194,7 @@ public class MainActivity extends Activity {
     }
 
     public void openSubpage(String key) {
+        if (subpage == null) subpageReturnTab = currentTab;
         subpage = key;
         handler.removeCallbacks(pollRunnable);
         updateHeader();
@@ -233,7 +235,7 @@ public class MainActivity extends Activity {
 
     public void backPressed() {
         if (subpage != null) {
-            showTab("settings");
+            showTab(subpageReturnTab == null ? "settings" : subpageReturnTab);
         } else if (!"home".equals(currentTab)) {
             showTab("home");
         } else {

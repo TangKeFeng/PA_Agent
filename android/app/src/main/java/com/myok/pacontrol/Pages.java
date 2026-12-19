@@ -226,6 +226,17 @@ public class Pages {
                         {"本期净盈亏(扣AI成本)", (hasPeriod || hasPeriodNet) ? fmtSigned(periodNet) + " U" : "—"},
                 }, tones);
 
+        LinearLayout pnlCard = Ui.card(a);
+        LinearLayout pnlRow = Ui.h(a);
+        LinearLayout pnlLeft = Ui.v(a);
+        pnlLeft.addView(Ui.text(a, "盈亏统计", 13, Ui.BLUE_TEXT, true));
+        pnlLeft.addView(Ui.text(a, "资金曲线 / 每日盈亏 / 分币种 / 每笔事件", 10, Ui.MUTED, false));
+        pnlRow.addView(pnlLeft, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        pnlRow.addView(Ui.text(a, "›", 18, Ui.DIM, false));
+        pnlCard.addView(pnlRow);
+        pnlCard.setOnClickListener(v -> a.openSubpage("pnl"));
+        c.addView(pnlCard);
+
         LinearLayout posCard = Ui.card(a);
         JSONArray positions = data.optJSONArray("positions");
         int pn = positions == null ? 0 : positions.length();
@@ -527,7 +538,6 @@ public class Pages {
         String[][] items = {
                 {"exchange", "交易所设置", "交易通道 / 行情数据源 / 凭证 / 风控 / 白名单"},
                 {"model", "AI 模型配置", "Base URL / 模型 / Key / Thinking / Reasoning"},
-                {"pnl", "盈亏统计", "资金曲线 / 每日盈亏 / 分币种 / 每笔事件"},
                 {"general", "通用与通知", "分析参数 / 交易倾向 / 飞书通知"},
                 {"display", "显示 / 决策树 / 演示", "字号 / 播放时长 / 缩放 / 演示模式"},
                 {"analysis", "获取数据 / 提交分析", "行情拉取 → 两阶段 AI 分析"},
