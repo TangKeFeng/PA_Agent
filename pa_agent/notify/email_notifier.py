@@ -122,6 +122,7 @@ def _build_order_content(
     stage2_full: dict,
     symbol: str,
     timeframe: str,
+    current_price: Any = None,
 ) -> tuple[str, str]:
     dec = decision_inner or {}
     ncp: dict = (stage2_full or {}).get("next_cycle_prediction") or {}
@@ -145,6 +146,7 @@ def _build_order_content(
 
     text_lines = [
         f"品种：{symbol}　周期：{timeframe}",
+        f"当前价格：{_fmt(current_price)}",
         f"下单类型：{order_type}　方向：{order_dir}",
         f"入场：{entry}　止损：{stop}　TP1：{tp1}　TP2：{tp2}",
         f"交易置信度：{conf}　预估胜率：{win_rate}",
@@ -161,6 +163,7 @@ def _build_order_content(
     html_lines = [
         "<h3>PA Agent 下单信号</h3>",
         f"<p><b>品种</b>：{escape(str(symbol))}　<b>周期</b>：{escape(str(timeframe))}<br>",
+        f"<b>当前价格</b>：{escape(_fmt(current_price))}<br>",
         f"<b>下单类型</b>：{escape(order_type)}　<b>方向</b>：{escape(order_dir)}<br>",
         f"<b>入场</b>：{escape(entry)}　<b>止损</b>：{escape(stop)}　<b>TP1</b>：{escape(tp1)}　<b>TP2</b>：{escape(tp2)}<br>",
         f"<b>交易置信度</b>：{escape(conf)}　<b>预估胜率</b>：{escape(win_rate)}</p>",
@@ -184,6 +187,7 @@ def send_order_signal(
     stage2_full: dict,
     symbol: str,
     timeframe: str,
+    current_price: Any = None,
     settings: "Settings | None" = None,
 ) -> bool:
     if not email_is_active(settings):
@@ -193,6 +197,7 @@ def send_order_signal(
         stage2_full=stage2_full,
         symbol=symbol,
         timeframe=timeframe,
+        current_price=current_price,
     )
     ok, _ = send_email_raw(
         f"下单信号 — {symbol} {timeframe}",
@@ -239,6 +244,7 @@ def send_trade_events(events: list[dict[str, Any]], settings: "Settings | None" 
         kind = "cancel" if str(e.get("kind")) == "cancel" else "order"
         symbol = _fmt(e.get("symbol"))
         timeframe = _fmt(e.get("timeframe"))
+        cur = _fmt(e.get("current_price"))
         direction = _fmt(e.get("direction"))
         order_type = _fmt(e.get("order_type"))
         entry = _fmt(e.get("entry"))
@@ -254,6 +260,7 @@ def send_trade_events(events: list[dict[str, Any]], settings: "Settings | None" 
             reason = _cancel_reason_cn(e.get("reason"))
             body = [
                 f"原委托：{order_type} · {direction}",
+                f"当前价格：{cur}",
                 f"入场：{entry}　数量：{qty}",
                 f"撤单原因：{reason}",
             ]
@@ -263,6 +270,7 @@ def send_trade_events(events: list[dict[str, Any]], settings: "Settings | None" 
                 body.append(f"结果：{msg}")
             html_body = [
                 f"<p><b>原委托</b>：{escape(order_type)} · {escape(direction)}<br>",
+                f"<b>当前价格</b>：{escape(cur)}<br>",
                 f"<b>入场</b>：{escape(entry)}　<b>数量</b>：{escape(qty)}<br>",
                 f"<b>撤单原因</b>：{escape(reason)}"
                 + (f"<br><b>交易号</b>：{escape(tid)}" if tid else "")
@@ -273,6 +281,7 @@ def send_trade_events(events: list[dict[str, Any]], settings: "Settings | None" 
             title = f"{i}. {symbol} {timeframe} · 委托已提交"
             body = [
                 f"委托：{order_type} · {direction}",
+                f"当前价格：{cur}",
                 f"入场：{entry}　数量：{qty}　杠杆：{lev}x",
                 f"止损：{stop}　TP1：{tp1}　TP2：{tp2}",
             ]
@@ -282,6 +291,7 @@ def send_trade_events(events: list[dict[str, Any]], settings: "Settings | None" 
                 body.append(f"结果：{msg}")
             html_body = [
                 f"<p><b>委托</b>：{escape(order_type)} · {escape(direction)}<br>",
+                f"<b>当前价格</b>：{escape(cur)}<br>",
                 f"<b>入场</b>：{escape(entry)}　<b>数量</b>：{escape(qty)}　<b>杠杆</b>：{escape(lev)}x<br>",
                 f"<b>止损</b>：{escape(stop)}　<b>TP1</b>：{escape(tp1)}　<b>TP2</b>：{escape(tp2)}"
                 + (f"<br><b>交易号</b>：{escape(tid)}" if tid else "")
@@ -316,11 +326,14 @@ def send_exit_signal(
     net_R: Any = None,
     half_exit: bool = False,
     half_closed_before: bool = False,
+    current_price: Any = None,
     settings: "Settings | None" = None,
 ) -> bool:
     """止盈 / 止损 / 平仓提醒邮件。"""
     if not email_is_active(settings):
         return False
+    if current_price is None or current_price == "":
+        current_price = exit_price
     side_cn = "多单" if str(side).lower() in ("buy", "long", "做多", "多单") else "空单"
     label = "TP1 半仓止盈" if half_exit else (str(outcome or "平仓"))
     if half_exit or "止盈" in label:
@@ -333,6 +346,7 @@ def send_exit_signal(
     r_text = f"{float(net_R):+.2f} R" if isinstance(net_R, (int, float)) else _fmt(net_R)
     lines = [
         f"品种：{symbol}　周期：{timeframe}　方向：{side_cn}",
+        f"当前价格：{_fmt(current_price)}",
         f"触发结果：{label}",
         f"入场：{_fmt(entry)}　触发价：{_fmt(exit_price)}",
         f"止损：{_fmt(stop_loss)}　TP1：{_fmt(tp1)}　TP2：{_fmt(tp2)}",
@@ -345,6 +359,7 @@ def send_exit_signal(
     html_lines = [
         f"<h3>{escape(tag)}</h3>",
         f"<p><b>品种</b>：{escape(str(symbol))}　<b>周期</b>：{escape(str(timeframe))}　<b>方向</b>：{escape(side_cn)}<br>",
+        f"<b>当前价格</b>：{escape(_fmt(current_price))}<br>",
         f"<b>触发结果</b>：{escape(label)}<br>",
         f"<b>入场</b>：{escape(_fmt(entry))}　<b>触发价</b>：{escape(_fmt(exit_price))}<br>",
         f"<b>止损</b>：{escape(_fmt(stop_loss))}　<b>TP1</b>：{escape(_fmt(tp1))}　<b>TP2</b>：{escape(_fmt(tp2))}<br>",

@@ -12,6 +12,7 @@ license = { text = "AGPL-3.0-or-later" }
 authors = [{ name = "PA Agent Team" }]
 dependencies = [
     "PyQt6>=6.6",
+    "PyQt6-WebEngine>=6.6",
     "pyqtgraph>=0.13",
     "numpy>=1.26",
     "pandas>=2.2",

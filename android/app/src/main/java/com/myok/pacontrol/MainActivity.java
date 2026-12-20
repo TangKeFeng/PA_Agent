@@ -11,6 +11,11 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
+import android.webkit.HttpAuthHandler;
+import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -30,9 +35,12 @@ public class MainActivity extends Activity {
     private ScrollView scroll;
     public LinearLayout content;
     private LinearLayout navBar;
-    private final String[] navKeys = {"home", "trade", "strategy", "settings"};
-    private final String[] navLabels = {"总览", "交易", "策略", "设置"};
-    private final TextView[] navViews = new TextView[4];
+    private FrameLayout bodyHost;
+    private WebView seWeb;
+    private String seLoadedUrl = null;
+    private final String[] navKeys = {"home", "trade", "strategy", "se", "settings"};
+    private final String[] navLabels = {"总览", "交易", "策略", "SE", "设置"};
+    private final TextView[] navViews = new TextView[5];
     public String currentTab = "home";
     public String subpage = null;
     private String subpageReturnTab = "home";
@@ -128,6 +136,12 @@ public class MainActivity extends Activity {
     }
 
     private void buildShell() {
+        if (seWeb != null) {
+            seWeb.loadUrl("about:blank");
+            seWeb.destroy();
+            seWeb = null;
+            seLoadedUrl = null;
+        }
         root.removeAllViews();
         toolbar = Ui.h(this);
         toolbar.setBackgroundColor(Ui.CARD);
@@ -145,6 +159,18 @@ public class MainActivity extends Activity {
         final TextView refresh = Ui.text(this, "刷新", 13, Ui.BLUE_TEXT, true);
         refresh.setPadding(Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 6));
         refresh.setOnClickListener(v -> {
+            if ("se".equals(currentTab)) {
+                if (seWeb != null) {
+                    String url = api.getSeBase();
+                    if (!url.equals(seLoadedUrl)) {
+                        seLoadedUrl = url;
+                        seWeb.loadUrl(url);
+                    } else {
+                        seWeb.reload();
+                    }
+                }
+                return;
+            }
             if (subpage != null) openSubpage(subpage);
             else refreshTab(true);
         });
@@ -157,7 +183,11 @@ public class MainActivity extends Activity {
         content = Ui.v(this);
         content.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 24));
         scroll.addView(content);
-        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        bodyHost = new FrameLayout(this);
+        bodyHost.addView(scroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setupSeWeb();
+        root.addView(bodyHost, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         navBar = Ui.h(this);
         navBar.setBackgroundColor(Ui.CARD);
@@ -174,6 +204,47 @@ public class MainActivity extends Activity {
         root.addView(navBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
+    private void setupSeWeb() {
+        seWeb = new WebView(this);
+        seWeb.setBackgroundColor(Ui.BG);
+        seWeb.setVisibility(View.GONE);
+        WebSettings ws = seWeb.getSettings();
+        ws.setJavaScriptEnabled(true);
+        ws.setDomStorageEnabled(true);
+        ws.setDatabaseEnabled(true);
+        ws.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        ws.setAllowFileAccess(false);
+        ws.setAllowContentAccess(false);
+        ws.setBuiltInZoomControls(false);
+        ws.setDisplayZoomControls(false);
+        seWeb.setWebChromeClient(new WebChromeClient());
+        seWeb.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onReceivedHttpAuthRequest(WebView view, HttpAuthHandler handler,
+                                                  String host, String realm) {
+                handler.proceed(ApiClient.SE_AUTH_USER, api.getToken());
+            }
+        });
+        bodyHost.addView(seWeb, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private void showSeWeb() {
+        if (scroll != null) scroll.setVisibility(View.GONE);
+        if (seWeb == null) return;
+        seWeb.setVisibility(View.VISIBLE);
+        String url = api.getSeBase();
+        if (!url.equals(seLoadedUrl)) {
+            seLoadedUrl = url;
+            seWeb.loadUrl(url);
+        }
+    }
+
+    private void showScroll() {
+        if (seWeb != null) seWeb.setVisibility(View.GONE);
+        if (scroll != null) scroll.setVisibility(View.VISIBLE);
+    }
+
     public void showTab(String tab) {
         currentTab = tab;
         subpage = null;
@@ -183,6 +254,13 @@ public class MainActivity extends Activity {
             navViews[i].setTextColor(on ? Ui.BLUE_TEXT : Ui.DIM);
         }
         updateHeader();
+        if ("se".equals(tab)) {
+            content.removeAllViews();
+            showSeWeb();
+            loading = false;
+            return;
+        }
+        showScroll();
         if ("settings".equals(tab)) {
             content.removeAllViews();
             Pages.showSettings(this, content);
@@ -216,6 +294,7 @@ public class MainActivity extends Activity {
         String t = "总览";
         if ("trade".equals(currentTab)) t = "交易";
         else if ("strategy".equals(currentTab)) t = "策略";
+        else if ("se".equals(currentTab)) t = "SE 实时";
         else if ("settings".equals(currentTab)) t = "设置";
         if (subpage != null) {
             switch (subpage) {
@@ -234,6 +313,10 @@ public class MainActivity extends Activity {
     }
 
     public void backPressed() {
+        if ("se".equals(currentTab) && seWeb != null && seWeb.canGoBack()) {
+            seWeb.goBack();
+            return;
+        }
         if (subpage != null) {
             showTab(subpageReturnTab == null ? "settings" : subpageReturnTab);
         } else if (!"home".equals(currentTab)) {
@@ -317,6 +400,12 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         handler.removeCallbacks(pollRunnable);
+        if (seWeb != null) {
+            seWeb.loadUrl("about:blank");
+            seWeb.destroy();
+            seWeb = null;
+            seLoadedUrl = null;
+        }
         super.onDestroy();
     }
 

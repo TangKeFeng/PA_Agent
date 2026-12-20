@@ -521,6 +521,7 @@ def execute_trade(
                     ),
                     "order": order,
                     "bracket": bracket,
+                    "market_price": market_price,
                 }
             return {"ok": False, "message": bracket.get("message", "开仓后挂保护单失败"), "order": order}
 
@@ -535,7 +536,7 @@ def execute_trade(
                 f"{plan.order_type}已挂单：{plan.symbol} {plan.direction} {plan.quantity_str} "
                 f"@ {plan.entry_price_str}，成交后自动挂止损/止盈"
             )
-        return {"ok": True, "message": msg, "order": order}
+        return {"ok": True, "message": msg, "order": order, "market_price": market_price}
     except TradeBlocked as exc:
         return {"ok": False, "message": str(exc)}
     except BinanceApiError as exc:

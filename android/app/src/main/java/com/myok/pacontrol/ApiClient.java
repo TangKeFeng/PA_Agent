@@ -20,6 +20,7 @@ import java.util.concurrent.Executors;
 public class ApiClient {
     private static final String PREFS = "pa_control";
     public static final String DEFAULT_BASE = "http://43.167.207.99/pa";
+    public static final String SE_AUTH_USER = "pa";
 
     public static class ApiException extends Exception {
         public final int status;
@@ -50,6 +51,30 @@ public class ApiClient {
     public String getToken() {
         String v = prefs.getString("token", "");
         return v == null ? "" : v.trim();
+    }
+
+    public String getSeBaseOverride() {
+        String v = prefs.getString("se_base", "");
+        return v == null ? "" : v.trim();
+    }
+
+    public String getSeBase() {
+        String override = getSeBaseOverride();
+        if (!override.isEmpty()) return withSlash(override);
+        String base = getBase();
+        if (base.endsWith("/pa")) base = base.substring(0, base.length() - 3);
+        else if (base.endsWith("/pa/")) base = base.substring(0, base.length() - 4);
+        return withSlash(base + "/se");
+    }
+
+    public void saveSeBase(String seBase) {
+        prefs.edit().putString("se_base", seBase == null ? "" : seBase.trim()).apply();
+    }
+
+    private static String withSlash(String url) {
+        String s = url == null ? "" : url.trim();
+        while (s.endsWith("/")) s = s.substring(0, s.length() - 1);
+        return s + "/";
     }
 
     public void saveConnection(String base, String token) {

@@ -7,8 +7,8 @@ import logging
 import sys
 from typing import Any
 
-from PyQt6.QtCore import QThread, QTimer, pyqtSignal, QObject
-from PyQt6.QtGui import QAction, QCloseEvent, QShowEvent
+from PyQt6.QtCore import QThread, QTimer, pyqtSignal, QObject, QUrl
+from PyQt6.QtGui import QAction, QCloseEvent, QShowEvent, QDesktopServices
 
 from pa_agent.util.qt_threads import finish_thread, start_tracked
 from PyQt6.QtWidgets import (
@@ -29,6 +29,7 @@ from PyQt6.QtWidgets import (
     QSplitter,
     QStatusBar,
     QStyle,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -357,7 +358,13 @@ class MainWindow(QMainWindow):
             pass
 
         self._central = self._build_workbench()
-        self.setCentralWidget(self._central)
+        self._central_tabs = QTabWidget()
+        self._central_tabs.setDocumentMode(True)
+        self._central_tabs.addTab(self._central, "分析工作台")
+        self._se_page = self._build_se_page()
+        self._central_tabs.addTab(self._se_page, "SE 实时")
+        self._central_tabs.currentChanged.connect(self._on_central_tab_changed)
+        self.setCentralWidget(self._central_tabs)
 
         # ── Status bar ────────────────────────────────────────────────────────
         self._status_bar = QStatusBar()
@@ -427,6 +434,11 @@ class MainWindow(QMainWindow):
         _mobile_dash_action = QAction("手机看盘页面", self)
         _mobile_dash_action.triggered.connect(self._open_mobile_dashboard)
         menu_bar.addAction(_mobile_dash_action)
+
+        # 3.9 SE 实时页面 — 内嵌 Self-Evolving Web
+        _se_web_action = QAction("SE 实时页面", self)
+        _se_web_action.triggered.connect(self._show_se_web_tab)
+        menu_bar.addAction(_se_web_action)
 
         # 4. 演示模式 — 保留下拉菜单
         demo_menu = menu_bar.addMenu("演示模式")
@@ -814,6 +826,119 @@ class MainWindow(QMainWindow):
         )
 
         return tab
+
+    def _build_se_page(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setSpacing(6)
+
+        bar = QHBoxLayout()
+        self._se_status_label = QLabel("SE Web")
+        self._se_status_label.setObjectName("mutedLabel")
+        bar.addWidget(self._se_status_label, 1)
+        refresh_btn = QPushButton("刷新")
+        refresh_btn.clicked.connect(self._refresh_se_web)
+        bar.addWidget(refresh_btn)
+        open_btn = QPushButton("浏览器打开")
+        open_btn.clicked.connect(self._open_se_in_browser)
+        bar.addWidget(open_btn)
+        layout.addLayout(bar)
+
+        self._se_host_layout = QVBoxLayout()
+        self._se_host_layout.setContentsMargins(0, 0, 0, 0)
+        layout.addLayout(self._se_host_layout, 1)
+        self._se_web_placeholder = QLabel("切换到本页后加载 SE 实时页面")
+        self._se_web_placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._se_web_placeholder.setObjectName("mutedLabel")
+        self._se_host_layout.addWidget(self._se_web_placeholder)
+        self._se_web_view = None
+        self._se_current_url = ""
+        self._se_auth: tuple[str, str] = ("", "")
+        return page
+
+    def _se_target(self) -> tuple[str, str, str]:
+        """远程分析已配置时内嵌服务器 /se/，否则使用本机 SE。"""
+        try:
+            from pa_agent.gui.remote_analysis import load_config
+
+            cfg = load_config()
+            base = str(cfg.get("base") or "").strip().rstrip("/")
+            token = str(cfg.get("token") or "").strip()
+            if token and base.startswith(("http://", "https://")):
+                if base.endswith("/pa"):
+                    base = base[:-3]
+                return base + "/se/", "pa", token
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("load remote SE config failed: %s", exc)
+        try:
+            from pa_agent.util.mobile_control import SE_BASE
+
+            base = SE_BASE.rstrip("/")
+        except Exception:  # noqa: BLE001
+            base = "http://127.0.0.1:8777"
+        return base + "/", "", ""
+
+    def _on_central_tab_changed(self, index: int) -> None:
+        if index == 1:
+            self._ensure_se_web_view()
+
+    def _ensure_se_web_view(self) -> bool:
+        view = getattr(self, "_se_web_view", None)
+        url, user, password = self._se_target()
+        self._se_auth = (user, password)
+        if view is not None:
+            if url != getattr(self, "_se_current_url", ""):
+                self._se_current_url = url
+                self._se_status_label.setText(f"SE Web · {url}")
+                view.setUrl(QUrl(url))
+            return True
+        try:
+            from PyQt6.QtWebEngineWidgets import QWebEngineView
+        except Exception as exc:  # noqa: BLE001
+            self._se_web_placeholder.setText(
+                "未安装 PyQt6-WebEngine，无法内嵌 SE 页面。\n"
+                "请执行：pip install PyQt6-WebEngine"
+            )
+            logger.warning("SE WebEngine unavailable: %s", exc)
+            return False
+        view = QWebEngineView()
+        view.loadStarted.connect(lambda: self._se_status_label.setText("SE 页面加载中…"))
+        view.loadFinished.connect(self._on_se_load_finished)
+        view.page().authenticationRequired.connect(self._on_se_auth_required)
+        self._se_web_placeholder.hide()
+        self._se_host_layout.addWidget(view)
+        self._se_web_view = view
+        self._se_current_url = url
+        self._se_status_label.setText(f"SE Web · {url}")
+        view.setUrl(QUrl(url))
+        return True
+
+    def _on_se_auth_required(self, _url: QUrl, authenticator: Any) -> None:
+        user, password = getattr(self, "_se_auth", ("", ""))
+        if user and password:
+            authenticator.setUser(user)
+            authenticator.setPassword(password)
+
+    def _on_se_load_finished(self, ok: bool) -> None:
+        if ok:
+            self._se_status_label.setText(f"SE Web · {self._se_current_url}")
+        else:
+            self._se_status_label.setText(
+                "SE 页面连接失败（请确认 SE 服务已启动，远程模式请检查地址与 Token）"
+            )
+
+    def _refresh_se_web(self) -> None:
+        if self._ensure_se_web_view():
+            self._se_web_view.reload()
+
+    def _open_se_in_browser(self) -> None:
+        url, _, _ = self._se_target()
+        QDesktopServices.openUrl(QUrl(url))
+
+    def _show_se_web_tab(self) -> None:
+        self._central_tabs.setCurrentIndex(1)
+        self._ensure_se_web_view()
 
     def _connect_event_bus(self) -> None:
         """Wire EventBus signals to status bar and tab slots (if bus is ready)."""
@@ -4319,6 +4444,18 @@ class MainWindow(QMainWindow):
             decision_stance = getattr(settings.general, "decision_stance", "") or ""
         stage1_diag = self._current_stage1_diagnosis() or None
         frame = getattr(self, "_last_analysis_frame", None)
+        current_price = None
+        try:
+            live_frame = self._chart_widget.displayed_frame()
+            if live_frame is not None and getattr(live_frame, "bars", None):
+                current_price = float(live_frame.bars[0].close)
+        except Exception:  # noqa: BLE001
+            current_price = None
+        if current_price is None and frame is not None and getattr(frame, "bars", None):
+            try:
+                current_price = float(frame.bars[0].close)
+            except Exception:  # noqa: BLE001
+                current_price = None
 
         def _run() -> None:
             try:
@@ -4383,6 +4520,7 @@ class MainWindow(QMainWindow):
                         stage2_full=decision,
                         symbol=meta_symbol,
                         timeframe=meta_timeframe,
+                        current_price=current_price,
                         settings=settings,
                     )
             except Exception as exc:  # noqa: BLE001

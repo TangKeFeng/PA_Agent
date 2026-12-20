@@ -598,15 +598,20 @@ public class Pages {
         base.setTextSize(13);
         EditText token = Ui.input(a, "访问 Token", a.api.getToken());
         token.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        EditText seBase = Ui.input(a, "留空自动（/pa → /se/）", a.api.getSeBaseOverride());
+        seBase.setTextSize(13);
         LinearLayout card = Ui.card(a);
         card.addView(Ui.section(a, "服务器连接"));
         card.addView(Ui.label(a, "服务器地址"));
         card.addView(base);
         card.addView(Ui.label(a, "Token"));
         card.addView(token);
+        card.addView(Ui.label(a, "SE 页面地址（可选）"));
+        card.addView(seBase);
         Button save = Ui.btn(a, "保存并测试连接", 1);
         save.setOnClickListener(v -> {
             a.api.saveConnection(base.getText().toString().trim(), token.getText().toString().trim());
+            a.api.saveSeBase(seBase.getText().toString().trim());
             a.apiGet("/api/control/state", new ApiClient.Callback() {
                 @Override public void onSuccess(JSONObject data) {
                     a.toast("连接成功");
