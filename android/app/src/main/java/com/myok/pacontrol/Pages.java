@@ -510,28 +510,61 @@ public class Pages {
                 if (m == null) continue;
                 String mid = m.optString("id", "");
                 boolean paused = m.optBoolean("paused", false);
+                boolean tradeEnabled = m.optBoolean("trade_enabled", true);
                 LinearLayout row = Ui.h(a);
-                row.setPadding(0, Ui.dp(a, 4), 0, Ui.dp(a, 4));
+                row.setPadding(0, Ui.dp(a, 6), 0, Ui.dp(a, 6));
                 LinearLayout left = Ui.v(a);
                 left.addView(Ui.text(a, m.optString("symbol", "") + (m.optBoolean("active", false) ? " · 当前" : ""), 12, Ui.TEXT, true));
                 left.addView(Ui.text(a, m.optString("source", "") + " · " + m.optString("interval", "") + (m.optBoolean("busy", false) ? " · AI 分析中" : ""), 10, Ui.MUTED, false));
                 row.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                row.addView(Ui.text(a, paused ? "已暂停" : "运行中", 11, paused ? Ui.YELLOW : Ui.GREEN, true));
-                Button toggle = Ui.btn(a, paused ? "恢复" : "暂停", 0);
-                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                tlp.leftMargin = Ui.dp(a, 6);
-                toggle.setOnClickListener(v -> {
+
+                LinearLayout actions = Ui.v(a);
+                int btnWidth = Ui.dp(a, 118);
+                Button analysisBtn = Ui.btn(a, paused ? "已停止分析" : "已开启分析", 0);
+                analysisBtn.setTextSize(10);
+                analysisBtn.setTextColor(paused ? Ui.YELLOW : Ui.GREEN);
+                analysisBtn.setGravity(Gravity.CENTER);
+                analysisBtn.setPadding(Ui.dp(a, 4), Ui.dp(a, 4), Ui.dp(a, 4), Ui.dp(a, 4));
+                LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(btnWidth, ViewGroup.LayoutParams.WRAP_CONTENT);
+                alp.bottomMargin = Ui.dp(a, 4);
+                analysisBtn.setOnClickListener(v -> {
                     JSONObject body = new JSONObject();
                     try {
                         body.put("market_id", mid);
                     } catch (Exception ignored) {
                     }
-                    a.apiPost("/api/se/toggle", body, actionCb(a, "已切换", () -> a.refreshTab(false)));
+                    a.apiPost("/api/se/toggle", body, actionCb(a, paused ? "已开启分析" : "已停止分析", () -> a.refreshTab(false)));
                 });
-                row.addView(toggle, tlp);
+                actions.addView(analysisBtn, alp);
+
+                Button tradeBtn = Ui.btn(a, tradeEnabled ? "已信号接入下单" : "已暂停信号接入下单", 0);
+                tradeBtn.setTextSize(10);
+                tradeBtn.setTextColor(tradeEnabled ? Ui.GREEN : Ui.YELLOW);
+                tradeBtn.setGravity(Gravity.CENTER);
+                tradeBtn.setPadding(Ui.dp(a, 4), Ui.dp(a, 4), Ui.dp(a, 4), Ui.dp(a, 4));
+                LinearLayout.LayoutParams trlp = new LinearLayout.LayoutParams(btnWidth, ViewGroup.LayoutParams.WRAP_CONTENT);
+                tradeBtn.setOnClickListener(v -> a.confirm(
+                        tradeEnabled ? "暂停信号接入下单？" : "开启信号接入下单？",
+                        tradeEnabled
+                                ? "切换后 SE 仍会继续分析和模拟，但不会向 PA 发送实盘订单。\n当前有持仓或挂单时无法切换。确定吗？"
+                                : "切换后该市场的 SE 信号会按当前 PA 设置向币安发实盘订单。\n当前有持仓或挂单时无法切换。确定吗？",
+                        () -> {
+                            JSONObject body = new JSONObject();
+                            try {
+                                body.put("market_id", mid);
+                                body.put("trade_enabled", !tradeEnabled);
+                            } catch (Exception ignored) {
+                            }
+                            postAction(a, "/api/se/trade", body, tradeEnabled ? "已暂停信号接入下单" : "已开启信号接入下单", () -> a.refreshTab(false));
+                        }));
+                actions.addView(tradeBtn, trlp);
+                row.addView(actions);
                 card.addView(row);
             }
         }
+        TextView seNote = Ui.text(a, "说明：按钮显示当前状态，点击即可切换。「分析」控制 SE 是否跑 AI（停止后不耗 token）；「下单」控制信号是否发给 PA 实盘（暂停信号接入下单后仍分析/模拟，但不发实盘订单）。当前有持仓/挂单时不能切换下单模式。", 10, Ui.MUTED, false);
+        seNote.setPadding(0, Ui.dp(a, 6), 0, 0);
+        card.addView(seNote);
         c.addView(card);
 
         LinearLayout danger = Ui.card(a);

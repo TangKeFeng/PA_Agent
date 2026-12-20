@@ -470,6 +470,26 @@ def stop_self_evolving() -> dict[str, Any]:
     return se_control.stop_self_evolving()
 
 
+def se_set_trade(market_id: str | None, trade_enabled: Any) -> dict[str, Any]:
+    mid = str(market_id or '').strip()
+    if not mid:
+        raise ValueError('缺少 market_id')
+    if not isinstance(trade_enabled, bool):
+        raise ValueError('trade_enabled 必须是布尔值')
+    data = _http_json(
+        f"{SE_BASE}/api/markets/{mid}/trade",
+        method="POST",
+        body={"trade_enabled": trade_enabled},
+        timeout=10,
+    )
+    if isinstance(data, dict) and data.get('ok') is False:
+        raise RuntimeError(str(data.get('error') or '切换接入状态失败'))
+    if isinstance(data, dict):
+        data.setdefault('ok', True)
+        data.setdefault('message', '已切换')
+    return data
+
+
 # ── Aggregate state ──────────────────────────────────────────────────────────
 
 def full_state(summary: dict[str, Any]) -> dict[str, Any]:

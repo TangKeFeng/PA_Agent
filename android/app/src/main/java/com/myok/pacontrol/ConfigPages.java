@@ -69,6 +69,9 @@ public class ConfigPages {
                 form.addView(Ui.section(a, "交易通道 · 币安合约 USDⓈ-M 永续"));
                 Switch enabled = Ui.switchView(a, "启用自动交易", t.optBoolean("enabled", false));
                 form.addView(enabled);
+                TextView enabledNote = Ui.text(a, "关闭仅停止实盘下单，不会停止 SE 的 AI 分析；要停止 SE 分析并省 token，请到「策略」页逐个市场点「暂停」。", 10, Ui.MUTED, false);
+                enabledNote.setPadding(0, 0, 0, Ui.dp(a, 4));
+                form.addView(enabledNote);
                 form.addView(Ui.label(a, "交易环境"));
                 Spinner env = Ui.spinner(a, Arrays.asList("模拟盘", "测试网", "实盘"));
                 if (t.optBoolean("paper_mode", false)) env.setSelection(0);

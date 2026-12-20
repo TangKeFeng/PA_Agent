@@ -742,7 +742,7 @@ class _Handler(BaseHTTPRequestHandler):
             confirm_required = path in (
                 "/api/order/cancel", "/api/position/close", "/api/emergency_close",
                 "/api/order/manual", "/api/trade/modify", "/api/env/switch", "/api/se/stop",
-                "/api/paper/reset", "/api/order/from_analysis", "/api/pnl/reset",
+                "/api/se/trade", "/api/paper/reset", "/api/order/from_analysis", "/api/pnl/reset",
             )
             if confirm_required and body.get("confirm") is not True:
                 raise ValueError("该操作需要二次确认（confirm=true）")
@@ -767,6 +767,9 @@ class _Handler(BaseHTTPRequestHandler):
                 self._send_json(200, res)
             elif path == "/api/se/toggle":
                 res = mc.se_toggle(body.get("market_id"))
+                self._send_json(200, res)
+            elif path == "/api/se/trade":
+                res = mc.se_set_trade(body.get("market_id"), body.get("trade_enabled"))
                 self._send_json(200, res)
             elif path == "/api/se/stop":
                 res = mc.stop_self_evolving()
