@@ -79,6 +79,13 @@ class BinanceTradeSettingsDialog(QDialog):
 
         self._enabled_check = QCheckBox("启用币安自动交易（分析给出可执行方案时按设置下单）")
         root.addWidget(self._enabled_check)
+        enabled_note = QLabel(
+            "说明：关闭此项只停止实盘下单，不会停止 SE 的 AI 分析；要停止 SE 分析并节省 token，"
+            "请到 SE 页面「策略」里逐个市场点「暂停」。"
+        )
+        enabled_note.setWordWrap(True)
+        enabled_note.setStyleSheet("color: #8b949e; font-size: 11px;")
+        root.addWidget(enabled_note)
 
         mode_row = QHBoxLayout()
         mode_row.addWidget(QLabel("下单确认模式:"))

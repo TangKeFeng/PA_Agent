@@ -844,6 +844,13 @@ class MainWindow(QMainWindow):
         open_btn.clicked.connect(self._open_se_in_browser)
         bar.addWidget(open_btn)
         layout.addLayout(bar)
+        se_note = QLabel(
+            "提示：要停止 SE 自动分析并节省 token，请在 SE 页面「策略」里逐个市场点「暂停」；"
+            "关闭自动交易只停止下单，不会停止 SE 分析。暂停后已有持仓/挂单的止盈止损仍继续监控。"
+        )
+        se_note.setWordWrap(True)
+        se_note.setObjectName("mutedLabel")
+        layout.addWidget(se_note)
 
         self._se_host_layout = QVBoxLayout()
         self._se_host_layout.setContentsMargins(0, 0, 0, 0)

@@ -146,6 +146,13 @@ class SwitchEnvDialog(QDialog):
         row_status.addWidget(self._stop_se_btn)
         row_status.addStretch(1)
         root.addLayout(row_status)
+        se_stop_hint = QLabel(
+            "提示：停止服务会中断 SE 引擎与桥接；若只想停止 AI 分析并节省 token，"
+            "建议在 SE 页面「策略」里逐个市场点「暂停」，不影响已有持仓的保护单监控。"
+        )
+        se_stop_hint.setWordWrap(True)
+        se_stop_hint.setStyleSheet("color: #8b949e; font-size: 11px;")
+        root.addWidget(se_stop_hint)
 
         row_pre = QHBoxLayout()
         row_pre.addWidget(QLabel("预检环境:"))
