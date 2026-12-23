@@ -546,8 +546,8 @@ public class Pages {
                 tradeBtn.setOnClickListener(v -> a.confirm(
                         tradeEnabled ? "暂停信号接入下单？" : "开启信号接入下单？",
                         tradeEnabled
-                                ? "切换后 SE 仍会继续分析和模拟，但不会向 PA 发送实盘订单。\n当前有持仓或挂单时无法切换。确定吗？"
-                                : "切换后该市场的 SE 信号会按当前 PA 设置向币安发实盘订单。\n当前有持仓或挂单时无法切换。确定吗？",
+                                ? "切换后 SE 仍会继续分析和模拟，但不再向 PA 发送任何实盘指令（新开仓、改止盈止损、自动平仓都停）。\n已有持仓/挂单会保留在交易所，请到「交易」页自行处理。确定吗？"
+                                : "切换后该市场的 SE 信号会按当前 PA 设置向币安发实盘订单。确定吗？",
                         () -> {
                             JSONObject body = new JSONObject();
                             try {
@@ -562,7 +562,7 @@ public class Pages {
                 card.addView(row);
             }
         }
-        TextView seNote = Ui.text(a, "说明：按钮显示当前状态，点击即可切换。「分析」控制 SE 是否跑 AI（停止后不耗 token）；「下单」控制信号是否发给 PA 实盘（暂停信号接入下单后仍分析/模拟，但不发实盘订单）。当前有持仓/挂单时不能切换下单模式。", 10, Ui.MUTED, false);
+        TextView seNote = Ui.text(a, "说明：按钮显示当前状态，点击即可切换。「分析」控制 SE 是否跑 AI（停止后不耗 token）；「下单」控制信号是否发给 PA 实盘（暂停信号接入下单后仍分析/模拟，但不发实盘订单）。有持仓/挂单时也可切换；暂停后不再向 PA 发任何实盘指令，已有持仓/挂单需在「交易」页自行处理。", 10, Ui.MUTED, false);
         seNote.setPadding(0, Ui.dp(a, 6), 0, 0);
         card.addView(seNote);
         c.addView(card);
